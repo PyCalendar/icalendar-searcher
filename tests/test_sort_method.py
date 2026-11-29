@@ -228,6 +228,22 @@ def test_sorting_value_preserves_resource_parse_error() -> None:
     assert caught.value is parse_error
 
 
+def test_sort_propagates_attribute_error_from_resource(caplog: pytest.LogCaptureFixture) -> None:
+    backend_error = AttributeError("uninitialized parser backend")
+
+    class Resource:
+        @property
+        def icalendar_instance(self) -> Calendar:
+            raise backend_error
+
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    with pytest.raises(AttributeError) as caught:
+        searcher.sort([Resource()])
+    assert caught.value is backend_error
+    assert not caplog.records
+
+
 @pytest.mark.parametrize(
     ("no_data", "error"),
     [(False, StopIteration), (True, AttributeError)],

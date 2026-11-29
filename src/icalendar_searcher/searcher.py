@@ -880,9 +880,10 @@ class Searcher(FilterMixin):
         """Return a new list of calendar objects sorted by the configured keys.
 
         With no sort keys, return the objects in their original order.
-        When sort keys are configured, log a warning for each resource that
-        cannot be parsed or has no non-timezone component. Place those
-        resources last, preserving their relative input order.
+        When sort keys are configured, log a warning and place a resource last
+        if reading its calendar raises ValueError, returns None, or yields only
+        timezone components or no components at all. Preserve the relative
+        input order of these resources.
 
         :param components: Iterable of calendar components or resources to sort
         :return: New sorted list
@@ -980,14 +981,13 @@ class Searcher(FilterMixin):
     _default_sorting_value = sorting_value
 
     def _component_for_sorting(self, component: Component | CalendarObjectResource) -> Component:
-        calendar = self._unwrap(component)
+        calendar = component if isinstance(component, Component) else component.icalendar_instance
         if not isinstance(calendar, Component):
             raise ValueError("no calendar data")
         if isinstance(calendar, Calendar):
-            comp = next(_non_timezone_components(calendar), None)
-            if comp is None:
-                raise ValueError("no non-timezone component")
-            return comp
+            calendar = next(_non_timezone_components(calendar), None)
+        if calendar is None or isinstance(calendar, Timezone):
+            raise ValueError("no non-timezone component")
         return calendar
 
     def _component_sorting_value(self, comp: Component) -> tuple:
