@@ -896,7 +896,9 @@ class Searcher(FilterMixin):
             return list(components)
 
         sorting_value = self.sorting_value
-        use_default_key = getattr(sorting_value, "__func__", None) is Searcher.sorting_value
+        use_default_key = (
+            getattr(sorting_value, "__func__", None) is Searcher._default_sorting_value
+        )
 
         def sort_key(component: Component | CalendarObjectResource) -> tuple:
             try:
@@ -973,6 +975,9 @@ class Searcher(FilterMixin):
         if isinstance(comp, Calendar):
             comp = next(_non_timezone_components(comp))
         return self._component_sorting_value(comp)
+
+    # Retain the original function even if callers replace the public method.
+    _default_sorting_value = sorting_value
 
     def _component_for_sorting(self, component: Component | CalendarObjectResource) -> Component:
         calendar = self._unwrap(component)

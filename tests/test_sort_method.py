@@ -133,6 +133,21 @@ def test_sort_components_event() -> None:
     assert sorted_events[2]["SUMMARY"] == "Zebra"
 
 
+def test_sort_respects_replacement_on_searcher_class() -> None:
+    def by_uid(self: Searcher, task: Todo) -> tuple:
+        return (str(task["UID"]),)
+
+    a, b = Todo(UID="A", PRIORITY=2), Todo(UID="B", PRIORITY=1)
+    calendar = Calendar()
+    calendar.add_component(b)
+    calendar.add_component(a)
+    searcher = Searcher()
+    searcher.add_sort_key("PRIORITY")
+    with patch.object(Searcher, "sorting_value", by_uid):
+        assert searcher.sort([b, a]) == [a, b]
+        assert searcher.sort_calendar(calendar).subcomponents == [a, b]
+
+
 @pytest.mark.parametrize("reverse_due", [False, True])
 def test_sort_keeps_unparseable_resources_last(
     reverse_due: bool, caplog: pytest.LogCaptureFixture
