@@ -35,8 +35,11 @@ _EDGE_ZONE = timedelta(days=2 * 366)
 _FALLBACK_MARGIN = timedelta(days=366)
 
 
-class _UnparseableSortResource(ValueError):
-    """A resource could not supply its parsed calendar for sorting."""
+log = logging.getLogger(__name__)
+
+
+def _non_timezone_components(calendar: Calendar) -> Iterator[Component]:
+    return (comp for comp in calendar.subcomponents if not isinstance(comp, Timezone))
 
 
 @total_ordering
@@ -872,16 +875,16 @@ class Searcher(FilterMixin):
         return new_calendar
 
     def sort(
-        self, components: list[Component | CalendarObjectResource]
+        self, components: Iterable[Component | CalendarObjectResource]
     ) -> list[Component | CalendarObjectResource]:
-        """Sort calendar objects according to configured sort keys.
+        """Return a new list of calendar objects sorted by the configured keys.
 
-        This method does not modify the input list. It returns a new sorted list.
-        Resources that cannot be parsed sort last, in their original order.
+        With no sort keys, return the objects in their original order.
+        When sort keys are configured, log a warning for each resource that
+        cannot be parsed or has no non-timezone component. Place those
+        resources last, preserving their relative input order.
 
-        (the idea with this is that the input may be a generator)
-
-        :param components: List of Calendar or CalendarObjectResource objects to sort
+        :param components: Iterable of calendar components or resources to sort
         :return: New sorted list
 
         Examples:
@@ -890,13 +893,22 @@ class Searcher(FilterMixin):
             sorted_events = searcher.sort(events)  # Returns new sorted list
         """
         if not self._sort_keys:
-            return components.copy()
+            return list(components)
+
+        sorting_value = self.sorting_value
+        use_default_key = getattr(sorting_value, "__func__", None) is Searcher.sorting_value
 
         def sort_key(component: Component | CalendarObjectResource) -> tuple:
             try:
-                return (0, self.sorting_value(component))
-            except _UnparseableSortResource:
+                comp = self._component_for_sorting(component)
+            except ValueError as exc:
+                log.warning("Sorting resource last: %s", exc)
                 return (1,)
+            # Reuse the parsed component for the default key. Custom keys can
+            # also use attributes of the original resource, such as its URL.
+            if use_default_key:
+                return (0, self._component_sorting_value(comp))
+            return (0, sorting_value(component))
 
         return sorted(components, key=sort_key)
 
@@ -957,21 +969,24 @@ class Searcher(FilterMixin):
         icalendar.Component (i.e. icalendar.Event) or an
         caldav.CalendarObjectResource (i.e. caldav.Event).
         """
+        comp = self._unwrap(component)
+        if isinstance(comp, Calendar):
+            comp = next(_non_timezone_components(comp))
+        return self._component_sorting_value(comp)
+
+    def _component_for_sorting(self, component: Component | CalendarObjectResource) -> Component:
+        calendar = self._unwrap(component)
+        if not isinstance(calendar, Component):
+            raise ValueError("no calendar data")
+        if isinstance(calendar, Calendar):
+            comp = next(_non_timezone_components(calendar), None)
+            if comp is None:
+                raise ValueError("no non-timezone component")
+            return comp
+        return calendar
+
+    def _component_sorting_value(self, comp: Component) -> tuple:
         ret = []
-        ## TODO: this logic has been moved more or less as-is from the
-        ## caldav library.  It may need some rethinking and QA work.
-
-        ## TODO: we disregard any complexity wrg of recurring events
-        try:
-            component = self._unwrap(component)
-        except ValueError as exc:
-            raise _UnparseableSortResource(str(exc)) from exc
-        if isinstance(component, Calendar):
-            not_tz_components = (x for x in component.subcomponents if not isinstance(x, Timezone))
-            comp = next(not_tz_components)
-        else:
-            comp = component
-
         now = _normalize_dt(datetime.now())
         computed = {
             "isnt_overdue": lambda: not ("due" in comp and _normalize_dt(comp["due"].dt) < now),

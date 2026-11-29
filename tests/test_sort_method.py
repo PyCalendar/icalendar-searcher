@@ -6,11 +6,13 @@ Tests that the sort() method correctly sorts different types of inputs:
 - List of CalendarObjectResource objects (caldav)
 """
 
+import logging
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from icalendar import Calendar, Event, FreeBusy, Todo
+from icalendar import Calendar, Event, FreeBusy, Timezone, Todo
 
 from icalendar_searcher import Searcher
 
@@ -67,6 +69,41 @@ def test_sort_with_no_sort_keys_returns_copy() -> None:
     assert len(result) == 2
 
 
+def test_sort_generator_without_keys_preserves_order() -> None:
+    events = [Event(UID="second"), Event(UID="first")]
+    result = Searcher().sort(event for event in events)
+    assert result == events
+
+
+def test_sort_respects_overridden_sorting_value() -> None:
+    calls = []
+
+    class ByUID(Searcher):
+        def sorting_value(self, resource: SimpleNamespace | Todo) -> tuple:
+            calls.append(resource)
+            task = (
+                resource.icalendar_instance if isinstance(resource, SimpleNamespace) else resource
+            )
+            return (str(task["UID"]), *super().sorting_value(resource))
+
+    a, b = Todo(UID="A", PRIORITY=2), Todo(UID="B", PRIORITY=1)
+    wrapped_a, wrapped_b = (
+        SimpleNamespace(icalendar_instance=a),
+        SimpleNamespace(icalendar_instance=b),
+    )
+    searcher = ByUID()
+    searcher.add_sort_key("PRIORITY")
+    no_data = SimpleNamespace(icalendar_instance=None)
+    assert searcher.sort([wrapped_b, no_data, wrapped_a]) == [wrapped_a, wrapped_b, no_data]
+    assert len(calls) == 2
+    assert calls[0] is wrapped_b and calls[1] is wrapped_a
+
+    calendar = Calendar()
+    calendar.add_component(b)
+    calendar.add_component(a)
+    assert searcher.sort_calendar(calendar).subcomponents == [a, b]
+
+
 def test_sort_components_event() -> None:
     """Test sorting a list of Event components."""
     event1 = Event()
@@ -97,7 +134,9 @@ def test_sort_components_event() -> None:
 
 
 @pytest.mark.parametrize("reverse_due", [False, True])
-def test_sort_keeps_unparseable_resources_last(reverse_due: bool) -> None:
+def test_sort_keeps_unparseable_resources_last(
+    reverse_due: bool, caplog: pytest.LogCaptureFixture
+) -> None:
     class UnparseableResource:
         @property
         def icalendar_instance(self) -> Calendar:
@@ -118,6 +157,11 @@ def test_sort_keeps_unparseable_resources_last(reverse_due: bool) -> None:
     searcher.add_sort_key("DUE", reversed=reverse_due)
     searcher.add_sort_key("PRIORITY")
     result = searcher.sort(tasks)
+    assert (
+        caplog.record_tuples
+        == [("icalendar_searcher.searcher", logging.WARNING, "Sorting resource last: invalid DUE")]
+        * 2
+    )
 
     valid = [late_high, late_low, early] if reverse_due else [early, late_high, late_low]
     assert searcher.sort([late_low, early, late_high]) == valid
@@ -125,6 +169,65 @@ def test_sort_keeps_unparseable_resources_last(reverse_due: bool) -> None:
     assert searcher.sort([bad2, bad1]) == [bad2, bad1]
     with pytest.raises(ValueError, match="invalid DUE"):
         _ = result[-1].icalendar_instance
+
+
+@pytest.mark.parametrize("reverse_due", [False, True])
+@pytest.mark.parametrize("missing_data", [False, True], ids=["timezone-only", "no-data"])
+def test_sort_warns_for_resource_without_sortable_component(
+    reverse_due: bool, missing_data: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    early, late = Todo(), Todo()
+    early.add("due", datetime(2025, 1, 1))
+    late.add("due", datetime(2025, 1, 2))
+    mixed = Calendar()
+    mixed.add_component(Timezone())
+    mixed.add_component(early)
+    timezone_only = Calendar()
+    timezone_only.add_component(Timezone())
+    resource = SimpleNamespace(icalendar_instance=None if missing_data else timezone_only)
+
+    searcher = Searcher()
+    searcher.add_sort_key("DUE", reversed=reverse_due)
+    result = searcher.sort([resource, late, mixed])
+
+    assert result[:-1] == ([late, mixed] if reverse_due else [mixed, late])
+    assert result[-1] is resource
+    reason = "no calendar data" if missing_data else "no non-timezone component"
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ("WARNING", f"Sorting resource last: {reason}")
+    ]
+
+
+def test_sorting_value_preserves_resource_parse_error() -> None:
+    parse_error = ValueError("invalid DUE")
+
+    class UnparseableResource:
+        @property
+        def icalendar_instance(self) -> Calendar:
+            raise parse_error
+
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    with pytest.raises(ValueError) as caught:
+        searcher.sorting_value(UnparseableResource())
+    assert caught.value is parse_error
+
+
+@pytest.mark.parametrize(
+    ("no_data", "error"),
+    [(False, StopIteration), (True, AttributeError)],
+    ids=["timezone-only", "no-data"],
+)
+def test_sorting_value_errors_for_resources_without_a_component(
+    no_data: bool, error: type[Exception]
+) -> None:
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    calendar = Calendar()
+    calendar.add_component(Timezone())
+    resource = SimpleNamespace(icalendar_instance=None if no_data else calendar)
+    with pytest.raises(error):
+        searcher.sorting_value(resource)
 
 
 def test_sort_propagates_errors_reading_a_key_from_a_parsed_component() -> None:
