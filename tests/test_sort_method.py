@@ -103,7 +103,9 @@ def test_sort_respects_overridden_sorting_value() -> None:
     assert searcher.sort_calendar(calendar).subcomponents == [a, b]
 
 
-def test_custom_url_key_sorts_resources_without_reading_calendar() -> None:
+def test_custom_url_key_sorts_resources_without_reading_calendar(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     reads = []
 
     class Resource:
@@ -126,8 +128,10 @@ def test_custom_url_key_sorts_resources_without_reading_calendar() -> None:
     a, b = Resource("a.ics"), Resource("b.ics")
     searcher = ByURL()
     searcher.add_sort_key("DUE")
-    assert searcher.sort([b, a]) == [a, b]
+    with caplog.at_level(logging.DEBUG, logger="icalendar_searcher.searcher"):
+        assert searcher.sort([b, a]) == [a, b]
     assert reads == []
+    assert not caplog.records
 
 
 def test_sort_propagates_custom_key_error_for_valid_resource() -> None:
@@ -211,17 +215,17 @@ def test_sort_keeps_unparseable_resources_last(
 
     searcher.add_sort_key("DUE", reversed=reverse_due)
     searcher.add_sort_key("PRIORITY")
-    result = searcher.sort(tasks)
-    assert (
-        caplog.record_tuples
-        == [("icalendar_searcher.searcher", logging.WARNING, "Sorting resource last: invalid DUE")]
-        * 2
-    )
+    with caplog.at_level(logging.WARNING, logger="icalendar_searcher.searcher"):
+        result = searcher.sort(tasks)
+    assert caplog.messages == ["Resources placed last due to unusable calendar data: 2"]
+    caplog.clear()
 
     valid = [late_high, late_low, early] if reverse_due else [early, late_high, late_low]
     assert searcher.sort([late_low, early, late_high]) == valid
+    assert not caplog.records
     assert result == [*valid, bad1, bad2]
     assert searcher.sort([bad2, bad1]) == [bad2, bad1]
+    assert caplog.messages == ["Resources placed last due to unusable calendar data: 2"]
     with pytest.raises(ValueError, match="invalid DUE"):
         _ = result[-1].icalendar_instance
 
@@ -243,13 +247,15 @@ def test_sort_warns_for_resource_without_sortable_component(
 
     searcher = Searcher()
     searcher.add_sort_key("DUE", reversed=reverse_due)
-    result = searcher.sort([resource, late, mixed])
+    with caplog.at_level(logging.DEBUG, logger="icalendar_searcher.searcher"):
+        result = searcher.sort([resource, late, mixed])
 
     assert result[:-1] == ([late, mixed] if reverse_due else [mixed, late])
     assert result[-1] is resource
     reason = "no calendar data" if missing_data else "no non-timezone component"
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
-        ("WARNING", f"Sorting resource last: {reason}")
+        ("DEBUG", f"Sorting resource last: {reason}"),
+        ("WARNING", "Resources placed last due to unusable calendar data: 1"),
     ]
 
 

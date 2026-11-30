@@ -882,10 +882,11 @@ class Searcher(FilterMixin):
         With no sort keys, return the objects in their original order.
         Custom sorting keys receive the original resource and may use its
         metadata without reading its calendar. When a calendar is needed to
-        sort the resource, log a warning and place the resource last
+        sort the resource, place the resource last
         if reading its calendar raises ValueError, returns None, or yields only
         timezone components or no components at all. Preserve the relative
-        input order of these resources.
+        input order of these resources. Log one warning with their count
+        and the individual reasons at debug level.
 
         :param components: Iterable of calendar components or resources to sort
         :return: New sorted list
@@ -903,7 +904,10 @@ class Searcher(FilterMixin):
             getattr(sorting_value, "__func__", None) is Searcher._default_sorting_value
         )
 
+        placed_last = 0
+
         def sort_key(component: Component | CalendarObjectResource) -> tuple:
+            nonlocal placed_last
             key_error = None
             if not use_default_key:
                 try:
@@ -914,13 +918,17 @@ class Searcher(FilterMixin):
             try:
                 comp = self._component_for_sorting(component)
             except ValueError as exc:
-                log.warning("Sorting resource last: %s", exc)
+                placed_last += 1
+                log.debug("Sorting resource last: %s", exc)
                 return (1,)
             if key_error is not None:
                 raise key_error
             return (0, self._component_sorting_value(comp))
 
-        return sorted(components, key=sort_key)
+        result = sorted(components, key=sort_key)
+        if placed_last:
+            log.warning("Resources placed last due to unusable calendar data: %d", placed_last)
+        return result
 
     def sort_calendar(self, calendar: Calendar) -> Calendar:
         """Sort subcomponents within a Calendar object according to configured sort keys.
