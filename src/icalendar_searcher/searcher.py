@@ -545,7 +545,7 @@ class Searcher(FilterMixin):
             if not value:
                 return value
             if not isinstance(value, datetime):
-                logging.warning(
+                log.warning(
                     "Date-range searches not well supported yet; use datetime rather than dates"
                 )
             return _normalize_dt(value)
@@ -1252,7 +1252,7 @@ class Searcher(FilterMixin):
                 if (start or window_start == low) and window_end == high:
                     return
                 if len(occurrences) >= self.max_occurrences:
-                    logging.debug(
+                    log.debug(
                         "Expansion of %s stopped at max_occurrences", recurrence_set[0].get("UID")
                     )
                     return
