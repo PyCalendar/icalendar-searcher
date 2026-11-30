@@ -921,6 +921,10 @@ class Searcher(FilterMixin):
                 placed_last += 1
                 log.debug("Sorting resource last: %s", exc)
                 return (1,)
+            except Exception as exc:
+                if key_error is not None and key_error is not exc:
+                    raise key_error from exc
+                raise
             if key_error is not None:
                 raise key_error
             return (0, self._component_sorting_value(comp))

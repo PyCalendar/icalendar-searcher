@@ -148,6 +148,21 @@ def test_sort_propagates_custom_key_error_for_valid_resource() -> None:
     assert caught.value is error
 
 
+def test_sort_preserves_custom_key_error_when_resource_check_fails() -> None:
+    error = TypeError("key broke")
+
+    class BrokenKey(Searcher):
+        def sorting_value(self, resource: object) -> tuple:
+            raise error
+
+    searcher = BrokenKey()
+    searcher.add_sort_key("DUE")
+    with pytest.raises(TypeError) as caught:
+        searcher.sort([object()])
+    assert caught.value is error
+    assert isinstance(error.__cause__, AttributeError)
+
+
 def test_sort_components_event() -> None:
     """Test sorting a list of Event components."""
     event1 = Event()
