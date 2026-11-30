@@ -8,9 +8,10 @@ expanding calendar components (VEVENT, VTODO, VJOURNAL).
 from __future__ import annotations
 
 from .collation import Collation
+from .freebusy import cut_freebusy
 from .searcher import Searcher, UnusableCalendarData
 
-__all__ = ["Searcher", "Collation", "UnusableCalendarData"]
+__all__ = ["Searcher", "Collation", "UnusableCalendarData", "cut_freebusy"]
 
 # Version is set by hatch-vcs at build time (written to _version.py)
 try:

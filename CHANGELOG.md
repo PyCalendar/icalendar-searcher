@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`UnusableCalendarData`** (a `ValueError`) is raised by `Searcher.sorting_value()` for a resource without a usable calendar component, instead of `StopIteration` or `AttributeError`.
 
+- **`cut_freebusy()`** gives the part of a `VFREEBUSY` within a time range, with the `FREEBUSY` periods cut and sorted.  It's meant for [caldav](https://github.com/python-caldav/caldav), which asks the server for a wider range than the one wanted.  Discussed in https://github.com/python-caldav/caldav/pull/885
+
 ### Fixed
 
 - **`Searcher.sort()`** failed on the whole list when one resource had malformed calendar data (like a bad `DUE`), no data, or only `VTIMEZONE` components.  Such resources are now placed last, in their original order, and a warning is logged.  A custom sort key that reads the calendar directly may still raise.  See https://github.com/pycalendar/icalendar-searcher/issues/33
