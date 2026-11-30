@@ -95,13 +95,53 @@ def test_sort_respects_overridden_sorting_value() -> None:
     searcher.add_sort_key("PRIORITY")
     no_data = SimpleNamespace(icalendar_instance=None)
     assert searcher.sort([wrapped_b, no_data, wrapped_a]) == [wrapped_a, wrapped_b, no_data]
-    assert len(calls) == 2
-    assert calls[0] is wrapped_b and calls[1] is wrapped_a
+    assert calls == [wrapped_b, no_data, wrapped_a]
 
     calendar = Calendar()
     calendar.add_component(b)
     calendar.add_component(a)
     assert searcher.sort_calendar(calendar).subcomponents == [a, b]
+
+
+def test_custom_url_key_sorts_resources_without_reading_calendar() -> None:
+    reads = []
+
+    class Resource:
+        def __init__(self, url: str) -> None:
+            self.url = url
+
+        @property
+        def icalendar_instance(self) -> Calendar:
+            reads.append(self.url)
+            if self.url == "a.ics":
+                raise ValueError("invalid DUE")
+            calendar = Calendar()
+            calendar.add_component(Todo(UID="B"))
+            return calendar
+
+    class ByURL(Searcher):
+        def sorting_value(self, resource: Resource) -> tuple:
+            return (resource.url,)
+
+    a, b = Resource("a.ics"), Resource("b.ics")
+    searcher = ByURL()
+    searcher.add_sort_key("DUE")
+    assert searcher.sort([b, a]) == [a, b]
+    assert reads == []
+
+
+def test_sort_propagates_custom_key_error_for_valid_resource() -> None:
+    error = ValueError("invalid custom key")
+
+    class BrokenKey(Searcher):
+        def sorting_value(self, resource: Todo) -> tuple:
+            raise error
+
+    searcher = BrokenKey()
+    searcher.add_sort_key("DUE")
+    with pytest.raises(ValueError) as caught:
+        searcher.sort([Todo(UID="A")])
+    assert caught.value is error
 
 
 def test_sort_components_event() -> None:

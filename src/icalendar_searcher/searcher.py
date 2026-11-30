@@ -880,7 +880,9 @@ class Searcher(FilterMixin):
         """Return a new list of calendar objects sorted by the configured keys.
 
         With no sort keys, return the objects in their original order.
-        When sort keys are configured, log a warning and place a resource last
+        Custom sorting keys receive the original resource and may use its
+        metadata without reading its calendar. When a calendar is needed to
+        sort the resource, log a warning and place the resource last
         if reading its calendar raises ValueError, returns None, or yields only
         timezone components or no components at all. Preserve the relative
         input order of these resources.
@@ -902,16 +904,21 @@ class Searcher(FilterMixin):
         )
 
         def sort_key(component: Component | CalendarObjectResource) -> tuple:
+            key_error = None
+            if not use_default_key:
+                try:
+                    return (0, sorting_value(component))
+                except (ValueError, AttributeError, StopIteration, TypeError) as exc:
+                    # Check whether the resource itself lacks usable calendar data.
+                    key_error = exc
             try:
                 comp = self._component_for_sorting(component)
             except ValueError as exc:
                 log.warning("Sorting resource last: %s", exc)
                 return (1,)
-            # Reuse the parsed component for the default key. Custom keys can
-            # also use attributes of the original resource, such as its URL.
-            if use_default_key:
-                return (0, self._component_sorting_value(comp))
-            return (0, sorting_value(component))
+            if key_error is not None:
+                raise key_error
+            return (0, self._component_sorting_value(comp))
 
         return sorted(components, key=sort_key)
 
