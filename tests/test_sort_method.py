@@ -207,6 +207,34 @@ def test_sort_respects_replacement_on_searcher_class() -> None:
         assert searcher.sort_calendar(calendar).subcomponents == [a, b]
 
 
+@pytest.mark.parametrize(
+    "bad_due",
+    ["DUE;VALUE=DATE:2007-05-02", "DUE:garbage", "DUE:2007 NOV 17", "DUE;VALUE=DATE:2007 11 17"],
+)
+def test_sort_keeps_resource_with_malformed_due_last(bad_due: str) -> None:
+    class Resource:
+        def __init__(self, uid: str, due_line: str) -> None:
+            self.data = (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n"
+                f"BEGIN:VTODO\r\nUID:{uid}\r\nDTSTAMP:20070501T000000Z\r\n"
+                f"{due_line}\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+            )
+
+        @property
+        def icalendar_instance(self) -> Calendar:
+            return Calendar.from_ical(self.data)
+
+    late = Resource("late", "DUE;VALUE=DATE:20070503")
+    bad = Resource("bad", bad_due)
+    early = Resource("early", "DUE;VALUE=DATE:20070501")
+    with pytest.raises(ValueError):
+        _ = bad.icalendar_instance
+
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    assert searcher.sort([late, bad, early]) == [early, late, bad]
+
+
 @pytest.mark.parametrize("reverse_due", [False, True])
 def test_sort_keeps_unparseable_resources_last(
     reverse_due: bool, caplog: pytest.LogCaptureFixture
