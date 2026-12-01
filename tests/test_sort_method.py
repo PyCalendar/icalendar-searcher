@@ -334,6 +334,25 @@ def test_sort_warns_for_resource_without_sortable_component(
     ]
 
 
+def test_sort_keeps_resource_when_debug_identifier_fails(caplog: pytest.LogCaptureFixture) -> None:
+    class Resource:
+        icalendar_instance = None
+
+        @property
+        def url(self) -> str:
+            raise RuntimeError("URL unavailable")
+
+    bad, valid = Resource(), Todo()
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    with caplog.at_level(logging.DEBUG, logger="icalendar_searcher.searcher"):
+        assert searcher.sort([bad, valid]) == [valid, bad]
+    assert caplog.messages == [
+        "Sorting resource <unknown> last: no calendar data",
+        "Resources placed last due to unusable calendar data: 1",
+    ]
+
+
 def test_sorting_value_preserves_resource_parse_error() -> None:
     parse_error = ValueError("invalid DUE")
 
