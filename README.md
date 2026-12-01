@@ -153,6 +153,16 @@ Substring matching (`contains`) uses ICU's `StringSearch` with the same collator
 
 **CalDAV servers cannot do this.**  The collations CalDAV servers are required to support (RFC 4791 section 7.5) are `i;octet` (case- and accent-sensitive) and `i;ascii-casemap` (case-insensitive for ASCII letters only); `i;unicode-casemap` (RFC 5051) folds case but not accents.  None of them is accent-insensitive, and none is locale-aware, so a client like `caldav` has to filter such searches client-side.
 
+### Cutting a VFREEBUSY to a time range
+
+`cut_freebusy()` returns the part of a `VFREEBUSY` component within a time range, as a new component: the `FREEBUSY` periods are cut to the range, converted to UTC if they have a `TZID` from the time zone database, and sorted.  It raises `ValueError` for a component that can't be cut, see the docstring.
+
+```python
+from icalendar_searcher import cut_freebusy
+
+part = cut_freebusy(freebusy, start, end)
+```
+
 ## Related projects
 
 * The project depends on the [icalendar](https://github.com/collective/icalendar) library, all calendar contents handled by this library is coming in and out as ``icalendar.Component`` or ``icalendar.Calendar``.  However, the library should also support wrapped objects (like instances of the ``caldav.Event`` class).
