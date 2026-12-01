@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from functools import total_ordering
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit, urlunsplit
 
 import recurring_ical_events
 from icalendar import Calendar, Component, Timezone, error
@@ -44,6 +45,21 @@ class UnusableCalendarData(ValueError):
 
 def _non_timezone_components(calendar: Calendar) -> Iterator[Component]:
     return (comp for comp in calendar.subcomponents if not isinstance(comp, Timezone))
+
+
+def _sort_resource_label(component: Component | CalendarObjectResource) -> str:
+    """Use a component's UID or a resource URL stripped of userinfo, query, and fragment."""
+    try:
+        if isinstance(component, Component):
+            return str(component.get("UID") or "<unknown>")
+        url = urlsplit(str(getattr(component, "url", None) or ""))
+        if url.scheme and not url.netloc:
+            return "<unknown>"
+        host = url.netloc.rpartition("@")[2]
+        return urlunsplit((url.scheme, host, url.path, "", "")) or "<unknown>"
+    except Exception:
+        # Reading a diagnostic label must not interrupt the sort.
+        return "<unknown>"
 
 
 @total_ordering
@@ -910,16 +926,7 @@ class Searcher(FilterMixin):
             except UnusableCalendarData as exc:
                 placed_last += 1
                 if log.isEnabledFor(logging.DEBUG):
-                    try:
-                        if isinstance(component, Component):
-                            identifier = component.get("UID")
-                        else:
-                            identifier = getattr(component, "url", None)
-                        label = str(identifier or "<unknown>")
-                    except Exception:
-                        # Reading a diagnostic label must not interrupt the sort.
-                        label = "<unknown>"
-                    log.debug("Sorting resource %s last: %s", label, exc)
+                    log.debug("Sorting resource %s last: %s", _sort_resource_label(component), exc)
                 return (1,)
 
         result = sorted(components, key=sort_key)

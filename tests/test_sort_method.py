@@ -334,6 +334,33 @@ def test_sort_warns_for_resource_without_sortable_component(
     ]
 
 
+@pytest.mark.parametrize(
+    ("url", "label"),
+    [
+        (
+            "https://user:password@[::1]:8443/calendar/bad.ics?token=secret#private",
+            "https://[::1]:8443/calendar/bad.ics",
+        ),
+        ("calendar/bad.ics?token=secret#private", "calendar/bad.ics"),
+        ("?token=secret", "<unknown>"),
+        ("https:/calendar/bad.ics", "<unknown>"),
+    ],
+)
+def test_sort_omits_credentials_query_and_fragment_from_debug_url(
+    url: str, label: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    resource = SimpleNamespace(icalendar_instance=None, url=url)
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    with caplog.at_level(logging.DEBUG, logger="icalendar_searcher.searcher"):
+        assert searcher.sort([resource])[0] is resource
+    assert resource.url == url
+    assert caplog.messages == [
+        f"Sorting resource {label} last: no calendar data",
+        "Resources placed last due to unusable calendar data: 1",
+    ]
+
+
 def test_sort_keeps_resource_when_debug_identifier_fails(caplog: pytest.LogCaptureFixture) -> None:
     class Resource:
         icalendar_instance = None
