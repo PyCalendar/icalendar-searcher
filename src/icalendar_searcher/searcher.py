@@ -38,6 +38,10 @@ _FALLBACK_MARGIN = timedelta(days=366)
 log = logging.getLogger(__name__)
 
 
+class UnusableCalendarData(ValueError):
+    """A resource has no usable calendar component for sorting."""
+
+
 def _non_timezone_components(calendar: Calendar) -> Iterator[Component]:
     return (comp for comp in calendar.subcomponents if not isinstance(comp, Timezone))
 
@@ -881,12 +885,10 @@ class Searcher(FilterMixin):
 
         With no sort keys, return the objects in their original order.
         Custom sorting keys receive the original resource and may use its
-        metadata without reading its calendar. When a calendar is needed to
-        sort the resource, place the resource last
-        if reading its calendar raises ValueError, returns None, or yields only
-        timezone components or no components at all. Preserve the relative
-        input order of these resources. Log one warning with their count
-        and the individual reasons at debug level.
+        metadata without reading its calendar. Resources whose key raises
+        UnusableCalendarData are placed last in their original order. Log one
+        warning with their count and the individual reasons at debug level.
+        Other exceptions from the sorting key propagate to the caller.
 
         :param components: Iterable of calendar components or resources to sort
         :return: New sorted list
@@ -899,35 +901,16 @@ class Searcher(FilterMixin):
         if not self._sort_keys:
             return list(components)
 
-        sorting_value = self.sorting_value
-        use_default_key = (
-            getattr(sorting_value, "__func__", None) is Searcher._default_sorting_value
-        )
-
         placed_last = 0
 
         def sort_key(component: Component | CalendarObjectResource) -> tuple:
             nonlocal placed_last
-            key_error = None
-            if not use_default_key:
-                try:
-                    return (0, sorting_value(component))
-                except (ValueError, AttributeError, StopIteration, TypeError) as exc:
-                    # Check whether the resource itself lacks usable calendar data.
-                    key_error = exc
             try:
-                comp = self._component_for_sorting(component)
-            except ValueError as exc:
+                return (0, self.sorting_value(component))
+            except UnusableCalendarData as exc:
                 placed_last += 1
                 log.debug("Sorting resource last: %s", exc)
                 return (1,)
-            except Exception as exc:
-                if key_error is not None and key_error is not exc:
-                    raise key_error from exc
-                raise
-            if key_error is not None:
-                raise key_error
-            return (0, self._component_sorting_value(comp))
 
         result = sorted(components, key=sort_key)
         if placed_last:
@@ -984,32 +967,29 @@ class Searcher(FilterMixin):
 
         return new_calendar
 
-    def sorting_value(self, component: Component | CalendarObjectResource) -> tuple:
-        """Returns a sortable value from the component, based on the sort keys
-
-        The component may be an icalendar.Calendar, an
-        icalendar.Component (i.e. icalendar.Event) or an
-        caldav.CalendarObjectResource (i.e. caldav.Event).
-        """
-        comp = self._unwrap(component)
-        if isinstance(comp, Calendar):
-            comp = next(_non_timezone_components(comp))
-        return self._component_sorting_value(comp)
-
-    # Retain the original function even if callers replace the public method.
-    _default_sorting_value = sorting_value
-
     def _component_for_sorting(self, component: Component | CalendarObjectResource) -> Component:
-        calendar = component if isinstance(component, Component) else component.icalendar_instance
+        if isinstance(component, Component):
+            calendar = component
+        else:
+            try:
+                calendar = component.icalendar_instance
+            except ValueError as exc:
+                raise UnusableCalendarData(str(exc)) from exc
         if not isinstance(calendar, Component):
-            raise ValueError("no calendar data")
+            raise UnusableCalendarData("no calendar data")
         if isinstance(calendar, Calendar):
             calendar = next(_non_timezone_components(calendar), None)
         if calendar is None or isinstance(calendar, Timezone):
-            raise ValueError("no non-timezone component")
+            raise UnusableCalendarData("no non-timezone component")
         return calendar
 
-    def _component_sorting_value(self, comp: Component) -> tuple:
+    def sorting_value(self, component: Component | CalendarObjectResource) -> tuple:
+        """Return a sort key for a component, calendar, or wrapped calendar resource.
+
+        :raises UnusableCalendarData: if reading the calendar raises ValueError
+            or there is no non-timezone component to sort.
+        """
+        comp = self._component_for_sorting(component)
         ret = []
         now = _normalize_dt(datetime.now())
         computed = {

@@ -14,7 +14,7 @@ from unittest.mock import patch
 import pytest
 from icalendar import Calendar, Event, FreeBusy, Timezone, Todo
 
-from icalendar_searcher import Searcher
+from icalendar_searcher import Searcher, UnusableCalendarData
 
 
 def test_sort_returns_new_list() -> None:
@@ -81,10 +81,11 @@ def test_sort_respects_overridden_sorting_value() -> None:
     class ByUID(Searcher):
         def sorting_value(self, resource: SimpleNamespace | Todo) -> tuple:
             calls.append(resource)
+            default_key = super().sorting_value(resource)
             task = (
                 resource.icalendar_instance if isinstance(resource, SimpleNamespace) else resource
             )
-            return (str(task["UID"]), *super().sorting_value(resource))
+            return (str(task["UID"]), *default_key)
 
     a, b = Todo(UID="A", PRIORITY=2), Todo(UID="B", PRIORITY=1)
     wrapped_a, wrapped_b = (
@@ -148,7 +149,7 @@ def test_sort_propagates_custom_key_error_for_valid_resource() -> None:
     assert caught.value is error
 
 
-def test_sort_preserves_custom_key_error_when_resource_check_fails() -> None:
+def test_sort_preserves_custom_key_error_on_plain_object() -> None:
     error = TypeError("key broke")
 
     class BrokenKey(Searcher):
@@ -160,7 +161,32 @@ def test_sort_preserves_custom_key_error_when_resource_check_fails() -> None:
     with pytest.raises(TypeError) as caught:
         searcher.sort([object()])
     assert caught.value is error
-    assert isinstance(error.__cause__, AttributeError)
+
+
+def test_sort_propagates_parse_error_when_custom_key_reads_calendar_directly(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    parse_error = ValueError("invalid DUE")
+    reads = []
+
+    class Resource:
+        @property
+        def icalendar_instance(self) -> Calendar:
+            reads.append(self)
+            raise parse_error
+
+    class BySummary(Searcher):
+        def sorting_value(self, resource: Resource) -> tuple:
+            return (resource.icalendar_instance.subcomponents[0]["SUMMARY"],)
+
+    resource = Resource()
+    searcher = BySummary()
+    searcher.add_sort_key("SUMMARY")
+    with pytest.raises(ValueError) as caught:
+        searcher.sort([resource])
+    assert caught.value is parse_error
+    assert reads == [resource]
+    assert not caplog.records
 
 
 def test_sort_components_event() -> None:
@@ -312,9 +338,9 @@ def test_sorting_value_preserves_resource_parse_error() -> None:
 
     searcher = Searcher()
     searcher.add_sort_key("DUE")
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(UnusableCalendarData) as caught:
         searcher.sorting_value(UnparseableResource())
-    assert caught.value is parse_error
+    assert caught.value.__cause__ is parse_error
 
 
 def test_sort_propagates_attribute_error_from_resource(caplog: pytest.LogCaptureFixture) -> None:
@@ -333,20 +359,15 @@ def test_sort_propagates_attribute_error_from_resource(caplog: pytest.LogCapture
     assert not caplog.records
 
 
-@pytest.mark.parametrize(
-    ("no_data", "error"),
-    [(False, StopIteration), (True, AttributeError)],
-    ids=["timezone-only", "no-data"],
-)
-def test_sorting_value_errors_for_resources_without_a_component(
-    no_data: bool, error: type[Exception]
-) -> None:
+@pytest.mark.parametrize("kind", ["timezone-only", "empty-calendar", "no-data"])
+def test_sorting_value_errors_for_resources_without_a_component(kind: str) -> None:
     searcher = Searcher()
     searcher.add_sort_key("DUE")
     calendar = Calendar()
-    calendar.add_component(Timezone())
-    resource = SimpleNamespace(icalendar_instance=None if no_data else calendar)
-    with pytest.raises(error):
+    if kind == "timezone-only":
+        calendar.add_component(Timezone())
+    resource = SimpleNamespace(icalendar_instance=None if kind == "no-data" else calendar)
+    with pytest.raises(UnusableCalendarData):
         searcher.sorting_value(resource)
 
 
