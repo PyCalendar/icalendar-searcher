@@ -909,7 +909,12 @@ class Searcher(FilterMixin):
                 return (0, self.sorting_value(component))
             except UnusableCalendarData as exc:
                 placed_last += 1
-                log.debug("Sorting resource last: %s", exc)
+                if log.isEnabledFor(logging.DEBUG):
+                    if isinstance(component, Component):
+                        identifier = component.get("UID")
+                    else:
+                        identifier = getattr(component, "url", None)
+                    log.debug("Sorting resource %s last: %s", identifier or "<unknown>", exc)
                 return (1,)
 
         result = sorted(components, key=sort_key)

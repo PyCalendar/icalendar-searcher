@@ -312,7 +312,13 @@ def test_sort_warns_for_resource_without_sortable_component(
     mixed.add_component(early)
     timezone_only = Calendar()
     timezone_only.add_component(Timezone())
-    resource = SimpleNamespace(icalendar_instance=None if missing_data else timezone_only)
+    if missing_data:
+        identifier = "/calendar/missing.ics"
+        resource = SimpleNamespace(icalendar_instance=None, url=identifier)
+    else:
+        identifier = "timezone-only-calendar"
+        timezone_only.add("uid", identifier)
+        resource = timezone_only
 
     searcher = Searcher()
     searcher.add_sort_key("DUE", reversed=reverse_due)
@@ -323,7 +329,7 @@ def test_sort_warns_for_resource_without_sortable_component(
     assert result[-1] is resource
     reason = "no calendar data" if missing_data else "no non-timezone component"
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
-        ("DEBUG", f"Sorting resource last: {reason}"),
+        ("DEBUG", f"Sorting resource {identifier} last: {reason}"),
         ("WARNING", "Resources placed last due to unusable calendar data: 1"),
     ]
 
