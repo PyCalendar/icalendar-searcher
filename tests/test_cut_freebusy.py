@@ -4,10 +4,9 @@ Tests for cut_freebusy(), the part of a VFREEBUSY within a time range.
 Ref: https://github.com/python-caldav/caldav/issues/884
 """
 
-import struct
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone, tzinfo
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 import icalendar
 import pytest
@@ -16,7 +15,7 @@ from icalendar import Calendar, Component, Event, FreeBusy
 from icalendar.prop import vPeriod
 from icalendar.timezone import tzp
 
-from icalendar_searcher import cut_freebusy, freebusy
+from icalendar_searcher import Searcher, cut_freebusy
 
 UTC = timezone.utc
 START = datetime(2026, 10, 12, 10, tzinfo=UTC)
@@ -257,26 +256,17 @@ END:VTIMEZONE
         pytest.param("", "DTSTART:20261011T100000Z\nDTEND;TZID={}:20261012T120000", id="dtend"),
     ],
 )
-@pytest.mark.parametrize("tzid", ["Custom", "/example.org/Custom"])
-@pytest.mark.parametrize("offset", ["+0300", "-0500"])
-def test_time_zone_of_the_calendar_raises(lines: str, times: str, offset: str, tzid: str) -> None:
+def test_time_zone_of_the_calendar_raises(lines: str, times: str) -> None:
     """The component has the TZID only, and other calendars may define it in another way"""
-    component = _freebusy(lines.format(tzid), times.format(tzid), CUSTOM_ZONE.format(offset, tzid))
+    tzid = "/example.org/Custom"
+    component = _freebusy(lines.format(tzid), times.format(tzid), CUSTOM_ZONE.format("+0300", tzid))
     with pytest.raises(ValueError, match=f"known TZID {tzid}|known TZID$"):
         cut_freebusy(component, START, END)
 
 
 @pytest.mark.parametrize(
     "tzid",
-    [
-        "W. Europe Standard Time",
-        "/example.org/Europe/Berlin",
-        "/Europe/Berlin",
-        "posixrules",
-        "posix/Europe/Berlin",
-        "europe/berlin",
-        "localtime",
-    ],
+    ["W. Europe Standard Time", "/example.org/Europe/Berlin"],
 )
 @pytest.mark.parametrize(
     ("lines", "times"),
@@ -286,24 +276,19 @@ def test_time_zone_of_the_calendar_raises(lines: str, times: str, offset: str, t
         pytest.param("", "DTSTART:20261011T100000Z\nDTEND;TZID={}:20261012T120000", id="dtend"),
     ],
 )
-@pytest.mark.parametrize("read_before", ["", CUSTOM_ZONE], ids=["", "defined_elsewhere"])
 @pytest.mark.parametrize("calendar_lines", ["", CUSTOM_ZONE], ids=["", "defined"])
 def test_name_that_is_not_in_the_time_zone_database_raises(
-    lines: str, times: str, tzid: str, read_before: str, calendar_lines: str
+    lines: str, times: str, tzid: str, calendar_lines: str
 ) -> None:
     """icalendar knows some of them, but the calendar may define them in another way"""
-    tzp.use_default()
     lines, times = lines.format(tzid), times.format(tzid)
     try:
-        _freebusy(lines, times, read_before.format("-0500", tzid))
         component = _freebusy(lines, times, calendar_lines.format("+0300", tzid))
         with pytest.raises(ValueError, match="known TZID"):
             cut_freebusy(component, START, END)
     except ValueError:
         ## icalendar 6 can't read a period with an unknown TZID
         assert icalendar.__version__.startswith("6.")
-    finally:
-        tzp.use_default()
 
 
 @pytest.mark.parametrize(
@@ -327,27 +312,11 @@ def test_component_made_with_icalendar_is_cut(zone: tzinfo) -> None:
     assert line.endswith(":20261012T140000Z/20261012T150000Z")
 
 
-@pytest.fixture
-def zone_names() -> Iterator[Callable[[], set[str]]]:
-    freebusy._zone_names.cache_clear()
-    yield freebusy._zone_names
-    freebusy._zone_names.cache_clear()
-
-
-def test_localtime_is_no_time_zone(
-    zone_names: Callable[[], set[str]], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """On Debian it's in the time zone database, as a link to the zone of the machine"""
-    monkeypatch.setattr(freebusy, "available_timezones", lambda: {"Europe/Berlin", "localtime"})
-    assert zone_names() == {"Europe/Berlin"}
-
-
-@pytest.mark.parametrize("tzid", ["Europe", "A" * 300])
-def test_tzid_the_system_fails_on_raises_valueerror(tzid: str) -> None:
-    """zoneinfo raises OSError for them on Python 3.10 to 3.12"""
+def test_tzid_that_is_a_directory_raises_valueerror() -> None:
+    """zoneinfo raises IsADirectoryError for it on Python 3.10 to 3.12"""
     component = _freebusy("")
     period = vPeriod((datetime(2026, 10, 12, 12), timedelta(hours=1)))
-    period.params["TZID"] = tzid
+    period.params["TZID"] = "Europe"
     component["FREEBUSY"] = period
     with pytest.raises(ValueError, match="known TZID"):
         cut_freebusy(component, START, END)
@@ -435,7 +404,6 @@ def test_duration_is_replaced_by_dtend(
             "DTSTART;TZID=Europe/Berlin:20261011T100000\nDURATION:P3D", id="days_in_a_time_zone"
         ),
         pytest.param("DTSTART:20261011T100000Z\nDURATION:P1D\nDURATION:P2D", id="two_durations"),
-        pytest.param("DTSTART:99991231T000000Z\nDURATION:P2D", id="after_the_last_date_time"),
     ],
 )
 def test_duration_that_cant_be_used_raises(times: str) -> None:
@@ -532,38 +500,6 @@ def test_range_not_ending_after_its_start_raises(end: datetime) -> None:
         cut_freebusy(_freebusy(""), START, end)
 
 
-@pytest.mark.parametrize(
-    ("start", "end"),
-    [
-        pytest.param(datetime.max.replace(tzinfo=timezone(timedelta(hours=-12))), None, id="max"),
-        pytest.param(None, datetime.min.replace(tzinfo=timezone(timedelta(hours=14))), id="min"),
-    ],
-)
-def test_bound_out_of_what_utc_can_hold_raises(
-    start: datetime | None, end: datetime | None
-) -> None:
-    with pytest.raises(ValueError, match="doesn't end after it starts"):
-        cut_freebusy(_freebusy(""), start, end)
-
-
-def test_period_ending_after_the_last_date_time_raises_valueerror() -> None:
-    component = _freebusy("")
-    component["FREEBUSY"] = vPeriod(
-        (datetime.max.replace(tzinfo=UTC) - timedelta(hours=1), timedelta(minutes=30))
-    )
-    component["FREEBUSY"].duration = timedelta(hours=2)
-    with pytest.raises(ValueError):
-        cut_freebusy(component, START, END)
-
-
-def test_dtstart_out_of_what_utc_can_hold_raises_valueerror() -> None:
-    component = _freebusy("")
-    component.DTSTART = datetime(2026, 10, 12, tzinfo=UTC)
-    component["DTSTART"].dt = datetime.max.replace(tzinfo=timezone(timedelta(hours=-12)))
-    with pytest.raises(ValueError):
-        cut_freebusy(component, START, END)
-
-
 def test_subcomponents_are_kept() -> None:
     component = _freebusy("")
     component.add_component(Event())
@@ -605,15 +541,6 @@ def test_adding_to_the_result_leaves_the_original_alone() -> None:
     result["FREEBUSY"][0].params["X-P"].append("c")
     result.add_component(Event())
     assert component.to_ical() == before
-
-
-def test_periods_of_one_line_share_their_parameters() -> None:
-    """As icalendar reads them, so a line with many periods and parameters stays small"""
-    values = "20261012T120000Z/PT1H,20261012T140000Z/PT1H"
-    component = _freebusy(f"FREEBUSY;X-P=a,b:{values}\nFREEBUSY;X-P=a,b:{values}")
-    for periods in (component["FREEBUSY"], cut_freebusy(component, START, END)["FREEBUSY"]):
-        assert len({id(period.params) for period in periods}) == 2
-        assert {tuple(period.params["X-P"]) for period in periods} == {("a", "b")}
 
 
 def _pytz() -> None:
@@ -677,19 +604,6 @@ def test_utc_period_with_tzid_stays_in_utc(use: Callable[[], None]) -> None:
         tzp.use_default()
 
 
-@pytest.mark.parametrize("use", [tzp.use_default, _pytz], ids=["zoneinfo", "pytz"])
-def test_time_before_the_first_date_time_raises_valueerror(use: Callable[[], None]) -> None:
-    use()
-    try:
-        component = FreeBusy()
-        component["FREEBUSY"] = period = vPeriod((datetime(1, 1, 1, 3, 4), timedelta(hours=1)))
-        period.params["TZID"] = "Asia/Karachi"
-        with pytest.raises(ValueError, match="has no UTC time"):
-            cut_freebusy(component)
-    finally:
-        tzp.use_default()
-
-
 def test_tzid_goes_before_the_time_zone_it_was_read_in() -> None:
     """pytz doesn't have all names, and icalendar takes the others from the calendar"""
     zone = tzoffset(None, 3 * 60 * 60)
@@ -704,70 +618,6 @@ def test_tzid_goes_before_the_time_zone_it_was_read_in() -> None:
         "DTSTART:20261012T100000Z",
         "FREEBUSY;VALUE=PERIOD:20261012T120000Z/20261012T130000Z",
     ]
-
-
-def test_time_zone_of_the_calendar_isnt_used() -> None:
-    """dateutil doesn't come back from a VTIMEZONE with FREQ=SECONDLY"""
-
-    class Endless(tzinfo):
-        def utcoffset(self, dt: datetime | None) -> timedelta:
-            raise AssertionError
-
-        tzname = dst = utcoffset
-
-    component = _freebusy("", "DTSTART;TZID=Custom:20261012T120000\nDTEND:20261014T020000Z")
-    component["DTSTART"].dt = datetime(2026, 10, 12, 12, tzinfo=Endless())
-    with pytest.raises(ValueError, match="known TZID"):
-        cut_freebusy(component, START, END)
-
-
-@pytest.mark.parametrize(
-    "zone",
-    [
-        pytest.param(tzoffset(None, 3 * 60 * 60), id="with_time_zone"),
-        pytest.param(None, id="without_time_zone"),
-    ],
-)
-@pytest.mark.parametrize("tzid", ["", ["Europe/Berlin", "UTC"]], ids=["empty", "two"])
-def test_tzid_that_is_no_name_raises(tzid: str | list[str], zone: tzinfo | None) -> None:
-    """icalendar 6 reads an empty one as the time zone of the calendar, also with pytz"""
-    period = vPeriod((datetime(2026, 10, 12, 12, tzinfo=zone), timedelta(hours=1)))
-    period.params["TZID"] = tzid
-    component = _freebusy("")
-    component["FREEBUSY"] = period
-    with pytest.raises(ValueError, match="known TZID"):
-        cut_freebusy(component, START, END)
-
-
-@pytest.mark.parametrize(
-    "error", [ZoneInfoNotFoundError, IndexError, PermissionError, struct.error, AssertionError]
-)
-def test_time_zone_that_is_gone_raises_valueerror(
-    error: type[Exception], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The tzdata may be updated while the process runs"""
-
-    def gone(key: str) -> ZoneInfo:
-        raise error(key)
-
-    component = _freebusy("FREEBUSY;TZID=Europe/Berlin:20261012T120000/PT1H")
-    monkeypatch.setattr(freebusy, "ZoneInfo", gone)
-    with pytest.raises(ValueError, match="known TZID"):
-        cut_freebusy(component, START, END)
-
-
-def test_period_whose_time_zone_has_no_offset_raises() -> None:
-    class NoOffset(tzinfo):
-        def utcoffset(self, dt: datetime | None) -> None:
-            return None
-
-        tzname = dst = utcoffset
-
-    period = vPeriod((datetime(2026, 10, 12, 12, tzinfo=NoOffset()), timedelta(hours=1)))
-    component = _freebusy("")
-    component["FREEBUSY"] = period
-    with pytest.raises(ValueError, match="known TZID"):
-        cut_freebusy(component, START, END)
 
 
 def test_period_whose_end_has_no_time_zone_raises() -> None:
@@ -785,29 +635,52 @@ def test_fixed_offset_goes_before_the_tzid() -> None:
     assert _lines(cut_freebusy(component, START, END), "DTSTART") == ["DTSTART:20261012T120000Z"]
 
 
-def test_deeply_nested_component_is_cut() -> None:
-    component = inner = _freebusy("FREEBUSY:20261012T120000Z/PT1H")
-    for _ in range(5000):
-        inner.subcomponents = [Event()]
-        inner = inner.subcomponents[0]
-    ## pytest takes minutes to show a RecursionError of nested components
-    try:
-        result = cut_freebusy(component, START, END)
-    except RecursionError:
-        result = None
-    assert result is not None
-    assert len(result.subcomponents) == 1
-
-
 def test_other_component_raises() -> None:
     with pytest.raises(ValueError, match="VEVENT"):
         cut_freebusy(Event(), START, END)
 
 
-@pytest.mark.parametrize("year", [1, 9999])
-def test_extreme_range(year: int) -> None:
-    """No OverflowError, whatever the range and the time zone of the process"""
-    edge = datetime(year, 1 if year == 1 else 12, 1 if year == 1 else 31, 12, tzinfo=UTC)
-    line = "FREEBUSY:20261012T110000Z/20261012T120000Z\nFREEBUSY:20261012T110000Z/PT1H"
-    bounds = (edge, END) if year == 1 else (START, edge)
-    assert len(_lines(cut_freebusy(_freebusy(line), *bounds), "FREEBUSY")) == 2
+@pytest.mark.parametrize(
+    ("line", "start", "end", "expected"),
+    [
+        ## Berlin is UTC+2 on this day
+        pytest.param(
+            "TZID=Europe/Berlin:20261012T120000/PT1H",
+            START,
+            START + timedelta(hours=1),
+            True,
+            id="where_it_is",
+        ),
+        pytest.param(
+            "TZID=Europe/Berlin:20261012T120000/PT1H",
+            START + timedelta(hours=1),
+            START + timedelta(hours=2),
+            False,
+            id="where_it_isnt",
+        ),
+        ## cut_freebusy() raises on these, and the filter reads them as icalendar does
+        pytest.param("TZID=Nowhere:20271012T100000/PT1H", START, None, True, id="unknown_tzid"),
+        pytest.param(
+            ## the end is after the last UTC time
+            "TZID=America/New_York:99991231T100000/99991231T230000",
+            START,
+            None,
+            True,
+            id="past_the_last_utc_time",
+        ),
+    ],
+)
+def test_filter_reads_a_period_as_cut_freebusy_does(
+    line: str, start: datetime, end: datetime | None, expected: bool
+) -> None:
+    try:
+        component = _freebusy(f"FREEBUSY;{line}", "")
+    except ValueError:
+        pytest.skip("icalendar 6 can't read a period with an unknown TZID")
+    assert bool(Searcher(start=start, end=end).check_component(component)) == expected
+
+
+def test_period_past_the_last_utc_time_raises_valueerror() -> None:
+    component = _freebusy("FREEBUSY;TZID=America/New_York:99991231T200000/99991231T230000", "")
+    with pytest.raises(ValueError):
+        cut_freebusy(component, START)

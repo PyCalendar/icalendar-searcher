@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import struct
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
-from functools import cache
 from typing import Any
-from zoneinfo import ZoneInfo, available_timezones
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from icalendar import Component, Parameters
 from icalendar.prop import vPeriod
@@ -19,10 +17,7 @@ def _bound(value: date | datetime | None, default: datetime) -> datetime:
     """A range bound in UTC, to the second as iCalendar has it"""
     if value is None:
         return default
-    try:
-        return _normalize_dt(value).astimezone(timezone.utc).replace(microsecond=0)
-    except OverflowError:
-        return DT_MIN if value.year == datetime.min.year else DT_MAX
+    return _normalize_dt(value).astimezone(timezone.utc).replace(microsecond=0)
 
 
 def _to_utc(value: datetime) -> datetime:
@@ -32,28 +27,21 @@ def _to_utc(value: datetime) -> datetime:
         raise ValueError(f"{value} has no UTC time") from err
 
 
-## localtime is a link to the zone of the machine on Debian
-_zone_names = cache(lambda: available_timezones() - {"localtime"})
-
-
 def _in_zone(value: datetime, params: Parameters) -> datetime:
     """The value in the time zone its TZID has in the time zone database"""
     ## icalendar writes a TZID like UTC+02:00 for a fixed offset
     if "TZID" not in params or isinstance(value.tzinfo, timezone):
         return value
-    tzid = str(params["TZID"])
-    if tzid not in _zone_names():
-        raise ValueError(f"a time of the VFREEBUSY has the unknown TZID {tzid}")
     ## icalendar 7 ignores the TZID of a period in UTC
     if str(value.tzinfo) == "UTC":
         return value
+    tzid = str(params["TZID"])
     ## icalendar 7 leaves it to the reader to apply the TZID of a period, and pytz has no
     ## clock changes after 2037 and takes the second of two possible times
     try:
         return value.replace(tzinfo=ZoneInfo(tzid))
-    ## what zoneinfo raises, besides ValueError, for a file that has gone or become broken
-    ## since the names were read
-    except (AssertionError, LookupError, OSError, struct.error) as err:
+    ## zoneinfo raises IsADirectoryError for a TZID like Europe on Python 3.10 to 3.12
+    except (ZoneInfoNotFoundError, ValueError, OSError) as err:
         raise ValueError(f"a time of the VFREEBUSY has the unknown TZID {tzid}") from err
 
 
@@ -95,6 +83,7 @@ def _utc_end(component: Component) -> datetime | None:
 
 
 def _utc_period(period: vPeriod) -> tuple[datetime, datetime]:
+    """Start and end of a FREEBUSY period in UTC.  Searcher.filter() reads them with this too."""
     start, end = _in_zone(period.start, period.params), _in_zone(period.end, period.params)
     if start.utcoffset() is None or end.utcoffset() is None:
         raise ValueError(f"{period!r} is neither in UTC nor has a known TZID")
@@ -109,17 +98,8 @@ def _copy(value: Any) -> Any:
     return list(value) if isinstance(value, list) else value
 
 
-def _without_tzid(params: Parameters, copies: dict[int, Parameters]) -> Parameters:
-    """A copy, the same one for all periods of a line, as icalendar gives them the same"""
-    if id(params) not in copies:
-        ## RFC 5545 section 3.2.19 allows no TZID on UTC times
-        kept = {name: _copy(value) for name, value in params.items() if name != "TZID"}
-        copies[id(params)] = Parameters(kept)
-    return copies[id(params)]
-
-
 def _cut_period(
-    period: vPeriod, low: datetime, high: datetime, copies: dict[int, Parameters]
+    period: vPeriod, low: datetime, high: datetime
 ) -> tuple[tuple[datetime, datetime], vPeriod] | None:
     """The part of the period within the range, with its sort key"""
     start, end = _utc_period(period)
@@ -130,7 +110,10 @@ def _cut_period(
     else:
         cut = vPeriod((max(start, low), min(end, high)))
     ## icalendar gives a new period VALUE=PERIOD, and 6.x also TZID=UTC
-    cut.params = _without_tzid(period.params, copies)
+    ## RFC 5545 section 3.2.19 allows no TZID on UTC times
+    cut.params = Parameters(
+        {name: _copy(value) for name, value in period.params.items() if name != "TZID"}
+    )
     return (cut.start, cut.end), cut
 
 
@@ -156,8 +139,9 @@ def cut_freebusy(
 
     DTSTART and DTEND are cut to the range in the same way, or added if
     missing.  A DURATION, which RFC 2445 allowed in a VFREEBUSY and RFC
-    5545 doesn't, is replaced by DTEND, unless the range is open on both
-    sides.  All other properties are kept.
+    5545 doesn't, is replaced by DTEND.  If the range is open on both
+    sides, DTSTART, DTEND and DURATION are kept as they are.  All other
+    properties are kept.
 
     :param component: A VFREEBUSY component; it is not modified
     :param start: Start of the range, None to leave it open.  Dates and floating
@@ -165,8 +149,7 @@ def cut_freebusy(
     :param end: End of the range, as for start
     :return: A new VFREEBUSY component.  The values of the properties that are
         kept, and the subcomponents, are the same objects as in the original.
-        The periods of a line have the same parameters object, as icalendar
-        reads them.  A time with a TZID is read in that time zone, even if its
+        A time with a TZID is read in that time zone, even if its
         datetime has another tzinfo, unless that is a datetime.timezone or named
         UTC.
     :raise ValueError: if the component can't be cut to the range: it isn't a
@@ -192,11 +175,10 @@ def cut_freebusy(
     dtstart, dtend = max(dtstart or low, low), min(dtend or high, high)
     if dtstart >= dtend:
         raise ValueError("the VFREEBUSY doesn't overlap the range")
-    copies: dict[int, Parameters] = {}
     cut = [
         found
         for period in _periods(component)
-        if (found := _cut_period(period, low, high, copies)) is not None
+        if (found := _cut_period(period, low, high)) is not None
     ]
     cut.sort(key=lambda item: item[0])
 

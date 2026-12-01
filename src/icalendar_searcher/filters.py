@@ -5,10 +5,11 @@ from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
 from icalendar import Component, error
-from icalendar.prop import vText
+from icalendar.prop import vPeriod, vText
 
 from . import comma_list
 from .collation import Collation, get_collation_function, get_equality_function
+from .freebusy import _utc_period
 from .utils import DT_MAX, DT_MIN, NEGATED_OPERATORS, _normalize_dt, _shift
 
 
@@ -77,10 +78,15 @@ def _vfreebusy_overlaps(
     periods = component.get("FREEBUSY", [])
     if not isinstance(periods, list):
         periods = [periods]
-    return any(
-        start < _normalize_dt(period.end, tz) and end > _normalize_dt(period.start, tz)
-        for period in periods
-    )
+    return any(start < pend and end > pstart for pstart, pend in (_period(p, tz) for p in periods))
+
+
+def _period(period: vPeriod, tz: tzinfo | None) -> tuple[datetime, datetime]:
+    """A FREEBUSY period as cut_freebusy() reads it, or as icalendar does if that raises"""
+    try:
+        return _utc_period(period)
+    except ValueError:
+        return _normalize_dt(period.start, tz), _normalize_dt(period.end, tz)
 
 
 class FilterMixin:
