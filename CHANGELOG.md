@@ -11,9 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`in` operator** for `add_property_filter()`: the value is a collection, and a property equal to any of its members matches, like `add_property_filter("PRIORITY", range(1, 4), operator="in")` for the tasks with priority 1-3.  CalDAV has no such filter, so a CalDAV client has to apply it client-side.  Not supported for `category`/`categories`.  Requested for the `select --priority` option of [plann](https://github.com/pycalendar/plann).
 
+- **`UnusableCalendarData`** (a `ValueError`) is raised by `Searcher.sorting_value()` for a resource without a usable calendar component, instead of `StopIteration` or `AttributeError`.
+
 ### Fixed
 
-- **`Searcher.sort()`** could fail when sorting by a property such as `DUE` if a resource had malformed calendar data, had no data, or contained only `VTIMEZONE` components. It now places those resources last in their original order, including when a custom key delegates to the default `sorting_value()`. A custom key that reads the calendar directly can still raise its own errors. Calling `sorting_value()` directly raises `UnusableCalendarData` when the resource has no usable calendar component. Generator input previously raised `AttributeError` when no sort keys were set. `Searcher.sort()` now accepts any iterable and, when called without sort keys, returns a list in input order.
+- **`Searcher.sort()`** failed on the whole list when one resource had malformed calendar data (like a bad `DUE`), no data, or only `VTIMEZONE` components.  Such resources are now placed last, in their original order, and a warning is logged.  A custom sort key that reads the calendar directly may still raise.  See https://github.com/pycalendar/icalendar-searcher/issues/33
+
+- **`Searcher.sort()`** on a generator raised `AttributeError` when no sort keys were set.  It now accepts any iterable and always returns a list.
 
 - **Case-insensitive** matching of `STATUS`, `TRIGGER;RELATED` and `RANGE=THISANDFUTURE`.  `STATUS:completed` is valid according to the RFC, but the task would not be excluded from the pending tasks list.  `TRIGGER;RELATED=end` in an alarm would also be anchored on `DTSTART`.  `RANGE=thisandfuture` is still ignored when expanding recurrences, pending https://github.com/niccokunzmann/python-recurring-ical-events/issues/310.
 

@@ -836,9 +836,7 @@ class Searcher(FilterMixin):
 
         # Separate timezone components from other components
         timezones = [comp for comp in calendar.subcomponents if isinstance(comp, Timezone)]
-        other_components = [
-            comp for comp in calendar.subcomponents if not isinstance(comp, Timezone)
-        ]
+        other_components = list(_non_timezone_components(calendar))
 
         # Group the components into recurrence sets by type and UID,
         # keeping the order of first appearance.  A master and its
@@ -955,12 +953,8 @@ class Searcher(FilterMixin):
             return deepcopy(calendar)
 
         # Separate timezone components from other components
-        from icalendar import Timezone
-
         timezones = [comp for comp in calendar.subcomponents if isinstance(comp, Timezone)]
-        other_components = [
-            comp for comp in calendar.subcomponents if not isinstance(comp, Timezone)
-        ]
+        other_components = list(_non_timezone_components(calendar))
 
         # Sort the non-timezone components
         sorted_components = sorted(other_components, key=self.sorting_value)
@@ -985,20 +979,16 @@ class Searcher(FilterMixin):
         return new_calendar
 
     def _component_for_sorting(self, component: Component | CalendarObjectResource) -> Component:
-        if isinstance(component, Component):
-            calendar = component
-        else:
-            try:
-                calendar = component.icalendar_instance
-            except ValueError as exc:
-                raise UnusableCalendarData(str(exc)) from exc
-        if not isinstance(calendar, Component):
+        try:
+            calendar = self._unwrap(component)
+        except ValueError as exc:
+            raise UnusableCalendarData(str(exc)) from exc
+        if not isinstance(calendar, Calendar):
             raise UnusableCalendarData("no calendar data")
-        if isinstance(calendar, Calendar):
-            calendar = next(_non_timezone_components(calendar), None)
-        if calendar is None or isinstance(calendar, Timezone):
+        comp = next(_non_timezone_components(calendar), None)
+        if comp is None:
             raise UnusableCalendarData("no non-timezone component")
-        return calendar
+        return comp
 
     def sorting_value(self, component: Component | CalendarObjectResource) -> tuple:
         """Return a sort key for a component, calendar, or wrapped calendar resource.
@@ -1076,15 +1066,13 @@ class Searcher(FilterMixin):
 
         return ret
 
-    def _unwrap(self, component: Calendar | CalendarObjectResource) -> Calendar:
+    def _unwrap(self, component: Component | CalendarObjectResource) -> Calendar | None:
         """
         To support the caldav library (and possibly other libraries where the
         icalendar component is wrapped)
         """
-        try:
+        if not isinstance(component, Component):
             component = component.icalendar_instance
-        except AttributeError:
-            pass
         if isinstance(component, Component) and not isinstance(component, Calendar):
             cal = Calendar()
             cal.add_component(component)
@@ -1132,7 +1120,7 @@ class Searcher(FilterMixin):
         """
 
         component = self._unwrap(component)
-        components = [x for x in component.subcomponents if not isinstance(x, Timezone)]
+        components = list(_non_timezone_components(component))
 
         ## We shouldn't get here.  There should always be a valid component.
         if not len(components):
