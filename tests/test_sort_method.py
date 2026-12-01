@@ -6,12 +6,15 @@ Tests that the sort() method correctly sorts different types of inputs:
 - List of CalendarObjectResource objects (caldav)
 """
 
+import logging
 from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
-from icalendar import Calendar, Event, FreeBusy, Todo
+from icalendar import Calendar, Event, FreeBusy, Timezone, Todo
 
-from icalendar_searcher import Searcher
+from icalendar_searcher import Searcher, UnusableCalendarData
 
 
 def test_sort_returns_new_list() -> None:
@@ -66,6 +69,126 @@ def test_sort_with_no_sort_keys_returns_copy() -> None:
     assert len(result) == 2
 
 
+def test_sort_generator_without_keys_preserves_order() -> None:
+    events = [Event(UID="second"), Event(UID="first")]
+    result = Searcher().sort(event for event in events)
+    assert result == events
+
+
+def test_sort_respects_overridden_sorting_value() -> None:
+    calls = []
+
+    class ByUID(Searcher):
+        def sorting_value(self, resource: SimpleNamespace | Todo) -> tuple:
+            calls.append(resource)
+            default_key = super().sorting_value(resource)
+            task = (
+                resource.icalendar_instance if isinstance(resource, SimpleNamespace) else resource
+            )
+            return (str(task["UID"]), *default_key)
+
+    a, b = Todo(UID="A", PRIORITY=2), Todo(UID="B", PRIORITY=1)
+    wrapped_a, wrapped_b = (
+        SimpleNamespace(icalendar_instance=a),
+        SimpleNamespace(icalendar_instance=b),
+    )
+    searcher = ByUID()
+    searcher.add_sort_key("PRIORITY")
+    no_data = SimpleNamespace(icalendar_instance=None)
+    assert searcher.sort([wrapped_b, no_data, wrapped_a]) == [wrapped_a, wrapped_b, no_data]
+    assert calls == [wrapped_b, no_data, wrapped_a]
+
+    calendar = Calendar()
+    calendar.add_component(b)
+    calendar.add_component(a)
+    assert searcher.sort_calendar(calendar).subcomponents == [a, b]
+
+
+def test_custom_url_key_sorts_resources_without_reading_calendar(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    reads = []
+
+    class Resource:
+        def __init__(self, url: str) -> None:
+            self.url = url
+
+        @property
+        def icalendar_instance(self) -> Calendar:
+            reads.append(self.url)
+            if self.url == "a.ics":
+                raise ValueError("invalid DUE")
+            calendar = Calendar()
+            calendar.add_component(Todo(UID="B"))
+            return calendar
+
+    class ByURL(Searcher):
+        def sorting_value(self, resource: Resource) -> tuple:
+            return (resource.url,)
+
+    a, b = Resource("a.ics"), Resource("b.ics")
+    searcher = ByURL()
+    searcher.add_sort_key("DUE")
+    with caplog.at_level(logging.DEBUG, logger="icalendar_searcher.searcher"):
+        assert searcher.sort([b, a]) == [a, b]
+    assert reads == []
+    assert not caplog.records
+
+
+def test_sort_propagates_custom_key_error_for_valid_resource() -> None:
+    error = ValueError("invalid custom key")
+
+    class BrokenKey(Searcher):
+        def sorting_value(self, resource: Todo) -> tuple:
+            raise error
+
+    searcher = BrokenKey()
+    searcher.add_sort_key("DUE")
+    with pytest.raises(ValueError) as caught:
+        searcher.sort([Todo(UID="A")])
+    assert caught.value is error
+
+
+def test_sort_preserves_custom_key_error_on_plain_object() -> None:
+    error = TypeError("key broke")
+
+    class BrokenKey(Searcher):
+        def sorting_value(self, resource: object) -> tuple:
+            raise error
+
+    searcher = BrokenKey()
+    searcher.add_sort_key("DUE")
+    with pytest.raises(TypeError) as caught:
+        searcher.sort([object()])
+    assert caught.value is error
+
+
+def test_sort_propagates_parse_error_when_custom_key_reads_calendar_directly(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    parse_error = ValueError("invalid DUE")
+    reads = []
+
+    class Resource:
+        @property
+        def icalendar_instance(self) -> Calendar:
+            reads.append(self)
+            raise parse_error
+
+    class BySummary(Searcher):
+        def sorting_value(self, resource: Resource) -> tuple:
+            return (resource.icalendar_instance.subcomponents[0]["SUMMARY"],)
+
+    resource = Resource()
+    searcher = BySummary()
+    searcher.add_sort_key("SUMMARY")
+    with pytest.raises(ValueError) as caught:
+        searcher.sort([resource])
+    assert caught.value is parse_error
+    assert reads == [resource]
+    assert not caplog.records
+
+
 def test_sort_components_event() -> None:
     """Test sorting a list of Event components."""
     event1 = Event()
@@ -93,6 +216,220 @@ def test_sort_components_event() -> None:
     assert sorted_events[0]["SUMMARY"] == "Apple"
     assert sorted_events[1]["SUMMARY"] == "Banana"
     assert sorted_events[2]["SUMMARY"] == "Zebra"
+
+
+def test_sort_respects_replacement_on_searcher_class() -> None:
+    def by_uid(self: Searcher, task: Todo) -> tuple:
+        return (str(task["UID"]),)
+
+    a, b = Todo(UID="A", PRIORITY=2), Todo(UID="B", PRIORITY=1)
+    calendar = Calendar()
+    calendar.add_component(b)
+    calendar.add_component(a)
+    searcher = Searcher()
+    searcher.add_sort_key("PRIORITY")
+    with patch.object(Searcher, "sorting_value", by_uid):
+        assert searcher.sort([b, a]) == [a, b]
+        assert searcher.sort_calendar(calendar).subcomponents == [a, b]
+
+
+@pytest.mark.parametrize(
+    "bad_due",
+    ["DUE;VALUE=DATE:2007-05-02", "DUE:garbage", "DUE:2007 NOV 17", "DUE;VALUE=DATE:2007 11 17"],
+)
+def test_sort_keeps_resource_with_malformed_due_last(bad_due: str) -> None:
+    class Resource:
+        def __init__(self, uid: str, due_line: str) -> None:
+            self.data = (
+                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//EN\r\n"
+                f"BEGIN:VTODO\r\nUID:{uid}\r\nDTSTAMP:20070501T000000Z\r\n"
+                f"{due_line}\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"
+            )
+
+        @property
+        def icalendar_instance(self) -> Calendar:
+            return Calendar.from_ical(self.data)
+
+    late = Resource("late", "DUE;VALUE=DATE:20070503")
+    bad = Resource("bad", bad_due)
+    early = Resource("early", "DUE;VALUE=DATE:20070501")
+    with pytest.raises(ValueError):
+        _ = bad.icalendar_instance
+
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    assert searcher.sort([late, bad, early]) == [early, late, bad]
+
+
+@pytest.mark.parametrize("reverse_due", [False, True])
+def test_sort_keeps_unparseable_resources_last(
+    reverse_due: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    class UnparseableResource:
+        @property
+        def icalendar_instance(self) -> Calendar:
+            raise ValueError("invalid DUE")
+
+    def todo(day: int, priority: int) -> Todo:
+        task = Todo()
+        task.add("due", datetime(2025, 1, day))
+        task.add("priority", priority)
+        return task
+
+    early, late_low, late_high = todo(1, 1), todo(2, 9), todo(2, 1)
+    bad1, bad2 = UnparseableResource(), UnparseableResource()
+    tasks = [bad1, late_low, early, bad2, late_high]
+    searcher = Searcher()
+    assert searcher.sort(tasks) == tasks
+
+    searcher.add_sort_key("DUE", reversed=reverse_due)
+    searcher.add_sort_key("PRIORITY")
+    with caplog.at_level(logging.WARNING, logger="icalendar_searcher.searcher"):
+        result = searcher.sort(tasks)
+    assert caplog.messages == ["Resources placed last due to unusable calendar data: 2"]
+    caplog.clear()
+
+    valid = [late_high, late_low, early] if reverse_due else [early, late_high, late_low]
+    assert searcher.sort([late_low, early, late_high]) == valid
+    assert not caplog.records
+    assert result == [*valid, bad1, bad2]
+    assert searcher.sort([bad2, bad1]) == [bad2, bad1]
+    assert caplog.messages == ["Resources placed last due to unusable calendar data: 2"]
+    with pytest.raises(ValueError, match="invalid DUE"):
+        _ = result[-1].icalendar_instance
+
+
+@pytest.mark.parametrize("reverse_due", [False, True])
+@pytest.mark.parametrize("missing_data", [False, True], ids=["timezone-only", "no-data"])
+def test_sort_warns_for_resource_without_sortable_component(
+    reverse_due: bool, missing_data: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    early, late = Todo(), Todo()
+    early.add("due", datetime(2025, 1, 1))
+    late.add("due", datetime(2025, 1, 2))
+    mixed = Calendar()
+    mixed.add_component(Timezone())
+    mixed.add_component(early)
+    timezone_only = Calendar()
+    timezone_only.add_component(Timezone())
+    if missing_data:
+        identifier = "/calendar/missing.ics"
+        resource = SimpleNamespace(icalendar_instance=None, url=identifier)
+    else:
+        identifier = "timezone-only-calendar"
+        timezone_only.add("uid", identifier)
+        resource = timezone_only
+
+    searcher = Searcher()
+    searcher.add_sort_key("DUE", reversed=reverse_due)
+    with caplog.at_level(logging.DEBUG, logger="icalendar_searcher.searcher"):
+        result = searcher.sort([resource, late, mixed])
+
+    assert result[:-1] == ([late, mixed] if reverse_due else [mixed, late])
+    assert result[-1] is resource
+    reason = "no calendar data" if missing_data else "no non-timezone component"
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ("DEBUG", f"Sorting resource {identifier} last: {reason}"),
+        ("WARNING", "Resources placed last due to unusable calendar data: 1"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("url", "label"),
+    [
+        (
+            "https://user:password@[::1]:8443/calendar/bad.ics?token=secret#private",
+            "https://[::1]:8443/calendar/bad.ics",
+        ),
+        ("calendar/bad.ics?token=secret#private", "calendar/bad.ics"),
+        ("?token=secret", "<unknown>"),
+        ("https:/calendar/bad.ics", "<unknown>"),
+    ],
+)
+def test_sort_omits_credentials_query_and_fragment_from_debug_url(
+    url: str, label: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    resource = SimpleNamespace(icalendar_instance=None, url=url)
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    with caplog.at_level(logging.DEBUG, logger="icalendar_searcher.searcher"):
+        assert searcher.sort([resource])[0] is resource
+    assert resource.url == url
+    assert caplog.messages == [
+        f"Sorting resource {label} last: no calendar data",
+        "Resources placed last due to unusable calendar data: 1",
+    ]
+
+
+def test_sort_keeps_resource_when_debug_identifier_fails(caplog: pytest.LogCaptureFixture) -> None:
+    class Resource:
+        icalendar_instance = None
+
+        @property
+        def url(self) -> str:
+            raise RuntimeError("URL unavailable")
+
+    bad, valid = Resource(), Todo()
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    with caplog.at_level(logging.DEBUG, logger="icalendar_searcher.searcher"):
+        assert searcher.sort([bad, valid]) == [valid, bad]
+    assert caplog.messages == [
+        "Sorting resource <unknown> last: no calendar data",
+        "Resources placed last due to unusable calendar data: 1",
+    ]
+
+
+def test_sorting_value_preserves_resource_parse_error() -> None:
+    parse_error = ValueError("invalid DUE")
+
+    class UnparseableResource:
+        @property
+        def icalendar_instance(self) -> Calendar:
+            raise parse_error
+
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    with pytest.raises(UnusableCalendarData) as caught:
+        searcher.sorting_value(UnparseableResource())
+    assert caught.value.__cause__ is parse_error
+
+
+def test_sort_propagates_attribute_error_from_resource(caplog: pytest.LogCaptureFixture) -> None:
+    backend_error = AttributeError("uninitialized parser backend")
+
+    class Resource:
+        @property
+        def icalendar_instance(self) -> Calendar:
+            raise backend_error
+
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    with pytest.raises(AttributeError) as caught:
+        searcher.sort([Resource()])
+    assert caught.value is backend_error
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("kind", ["timezone-only", "empty-calendar", "no-data"])
+def test_sorting_value_errors_for_resources_without_a_component(kind: str) -> None:
+    searcher = Searcher()
+    searcher.add_sort_key("DUE")
+    calendar = Calendar()
+    if kind == "timezone-only":
+        calendar.add_component(Timezone())
+    resource = SimpleNamespace(icalendar_instance=None if kind == "no-data" else calendar)
+    with pytest.raises(UnusableCalendarData):
+        searcher.sorting_value(resource)
+
+
+def test_sort_propagates_errors_reading_a_key_from_a_parsed_component() -> None:
+    task = Todo()
+    searcher = Searcher()
+    searcher.add_sort_key("PRIORITY")
+    with patch.object(task, "get", side_effect=ValueError("invalid priority")):
+        with pytest.raises(ValueError, match="invalid priority"):
+            searcher.sort([task])
 
 
 def test_sort_components_todo() -> None:

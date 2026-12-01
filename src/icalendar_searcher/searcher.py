@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from functools import total_ordering
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit, urlunsplit
 
 import recurring_ical_events
 from icalendar import Calendar, Component, Timezone, error
@@ -33,6 +34,32 @@ from .utils import (
 _EDGE_ZONE = timedelta(days=2 * 366)
 ## The margin when a component is too odd to compute one from
 _FALLBACK_MARGIN = timedelta(days=366)
+
+
+log = logging.getLogger(__name__)
+
+
+class UnusableCalendarData(ValueError):
+    """A resource has no usable calendar component for sorting."""
+
+
+def _non_timezone_components(calendar: Calendar) -> Iterator[Component]:
+    return (comp for comp in calendar.subcomponents if not isinstance(comp, Timezone))
+
+
+def _sort_resource_label(component: Component | CalendarObjectResource) -> str:
+    """Use a component's UID or a resource URL stripped of userinfo, query, and fragment."""
+    try:
+        if isinstance(component, Component):
+            return str(component.get("UID") or "<unknown>")
+        url = urlsplit(str(getattr(component, "url", None) or ""))
+        if url.scheme and not url.netloc:
+            return "<unknown>"
+        host = url.netloc.rpartition("@")[2]
+        return urlunsplit((url.scheme, host, url.path, "", "")) or "<unknown>"
+    except Exception:
+        # Reading a diagnostic label must not interrupt the sort.
+        return "<unknown>"
 
 
 @total_ordering
@@ -538,7 +565,7 @@ class Searcher(FilterMixin):
             if not value:
                 return value
             if not isinstance(value, datetime):
-                logging.warning(
+                log.warning(
                     "Date-range searches not well supported yet; use datetime rather than dates"
                 )
             return _normalize_dt(value)
@@ -868,15 +895,18 @@ class Searcher(FilterMixin):
         return new_calendar
 
     def sort(
-        self, components: list[Component | CalendarObjectResource]
+        self, components: Iterable[Component | CalendarObjectResource]
     ) -> list[Component | CalendarObjectResource]:
-        """Sort calendar objects according to configured sort keys.
+        """Return a new list of calendar objects sorted by the configured keys.
 
-        This method does not modify the input list. It returns a new sorted list.
+        With no sort keys, return the objects in their original order.
+        Custom sorting keys receive the original resource and may use its
+        metadata without reading its calendar. Resources whose key raises
+        UnusableCalendarData are placed last in their original order. Log one
+        warning with their count and the individual reasons at debug level.
+        Other exceptions from the sorting key propagate to the caller.
 
-        (the idea with this is that the input may be a generator)
-
-        :param components: List of Calendar or CalendarObjectResource objects to sort
+        :param components: Iterable of calendar components or resources to sort
         :return: New sorted list
 
         Examples:
@@ -884,10 +914,25 @@ class Searcher(FilterMixin):
             searcher.add_sort_key("DTSTART")
             sorted_events = searcher.sort(events)  # Returns new sorted list
         """
-        if self._sort_keys:
-            return sorted(components, key=self.sorting_value)
-        else:
-            return components.copy()
+        if not self._sort_keys:
+            return list(components)
+
+        placed_last = 0
+
+        def sort_key(component: Component | CalendarObjectResource) -> tuple:
+            nonlocal placed_last
+            try:
+                return (0, self.sorting_value(component))
+            except UnusableCalendarData as exc:
+                placed_last += 1
+                if log.isEnabledFor(logging.DEBUG):
+                    log.debug("Sorting resource %s last: %s", _sort_resource_label(component), exc)
+                return (1,)
+
+        result = sorted(components, key=sort_key)
+        if placed_last:
+            log.warning("Resources placed last due to unusable calendar data: %d", placed_last)
+        return result
 
     def sort_calendar(self, calendar: Calendar) -> Calendar:
         """Sort subcomponents within a Calendar object according to configured sort keys.
@@ -939,25 +984,30 @@ class Searcher(FilterMixin):
 
         return new_calendar
 
-    def sorting_value(self, component: Component | CalendarObjectResource) -> tuple:
-        """Returns a sortable value from the component, based on the sort keys
-
-        The component may be an icalendar.Calendar, an
-        icalendar.Component (i.e. icalendar.Event) or an
-        caldav.CalendarObjectResource (i.e. caldav.Event).
-        """
-        ret = []
-        ## TODO: this logic has been moved more or less as-is from the
-        ## caldav library.  It may need some rethinking and QA work.
-
-        ## TODO: we disregard any complexity wrg of recurring events
-        component = self._unwrap(component)
-        if isinstance(component, Calendar):
-            not_tz_components = (x for x in component.subcomponents if not isinstance(x, Timezone))
-            comp = next(not_tz_components)
+    def _component_for_sorting(self, component: Component | CalendarObjectResource) -> Component:
+        if isinstance(component, Component):
+            calendar = component
         else:
-            comp = component
+            try:
+                calendar = component.icalendar_instance
+            except ValueError as exc:
+                raise UnusableCalendarData(str(exc)) from exc
+        if not isinstance(calendar, Component):
+            raise UnusableCalendarData("no calendar data")
+        if isinstance(calendar, Calendar):
+            calendar = next(_non_timezone_components(calendar), None)
+        if calendar is None or isinstance(calendar, Timezone):
+            raise UnusableCalendarData("no non-timezone component")
+        return calendar
 
+    def sorting_value(self, component: Component | CalendarObjectResource) -> tuple:
+        """Return a sort key for a component, calendar, or wrapped calendar resource.
+
+        :raises UnusableCalendarData: if reading the calendar raises ValueError
+            or there is no non-timezone component to sort.
+        """
+        comp = self._component_for_sorting(component)
+        ret = []
         now = _normalize_dt(datetime.now())
         computed = {
             "isnt_overdue": lambda: not ("due" in comp and _normalize_dt(comp["due"].dt) < now),
@@ -1211,7 +1261,7 @@ class Searcher(FilterMixin):
                 if (start or window_start == low) and window_end == high:
                     return
                 if len(occurrences) >= self.max_occurrences:
-                    logging.debug(
+                    log.debug(
                         "Expansion of %s stopped at max_occurrences", recurrence_set[0].get("UID")
                     )
                     return

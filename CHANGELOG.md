@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`Searcher.sort()`** could fail when sorting by a property such as `DUE` if a resource had malformed calendar data, had no data, or contained only `VTIMEZONE` components. It now places those resources last in their original order, including when a custom key delegates to the default `sorting_value()`. A custom key that reads the calendar directly can still raise its own errors. Calling `sorting_value()` directly raises `UnusableCalendarData` when the resource has no usable calendar component. Generator input previously raised `AttributeError` when no sort keys were set. `Searcher.sort()` now accepts any iterable and, when called without sort keys, returns a list in input order.
+
 - **Case-insensitive** matching of `STATUS`, `TRIGGER;RELATED` and `RANGE=THISANDFUTURE`.  `STATUS:completed` is valid according to the RFC, but the task would not be excluded from the pending tasks list.  `TRIGGER;RELATED=end` in an alarm would also be anchored on `DTSTART`.  `RANGE=thisandfuture` is still ignored when expanding recurrences, pending https://github.com/niccokunzmann/python-recurring-ical-events/issues/310.
 
 - **Contains** could trigger some false positives for properties occurring multiple times (like COMMENT and ATTENDEE - the filter text would be matched towards `repr()`, which included the `vText` class name).
