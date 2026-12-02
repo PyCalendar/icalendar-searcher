@@ -5,31 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v1.4.0] - 2026-12-08
 
 ### Added
 
-- **`in` operator** for `add_property_filter()`: the value is a collection, and a property equal to any of its members matches, like `add_property_filter("PRIORITY", range(1, 4), operator="in")` for the tasks with priority 1-3.  CalDAV has no such filter, so a CalDAV client has to apply it client-side.  Not supported for `category`/`categories`.  Requested for the `select --priority` option of [plann](https://github.com/pycalendar/plann).
+- **`in` operator** for `add_property_filter()`: It's now possible to do things like `add_property_filter("PRIORITY", range(1, 4), operator="in")` for the tasks with priority 1-3.  Not supported for `category`/`categories`.  Requested for the `select --priority` option of [plann](https://github.com/pycalendar/plann).
 
 - **`UnusableCalendarData`** (a `ValueError`) is raised by `Searcher.sorting_value()` for a resource without a usable calendar component, instead of `StopIteration` or `AttributeError`.
 
 - **`cut_freebusy()`** gives the part of a `VFREEBUSY` within a time range, with the `FREEBUSY` periods cut and sorted.  It's meant for [caldav](https://github.com/python-caldav/caldav), which asks the server for a wider range than the one wanted.  Discussed in https://github.com/python-caldav/caldav/pull/885
 
+### Changed
+
+- **Logging** goes through the module logger `icalendar_searcher.searcher` instead of the root logger, so its messages can be filtered or silenced on their own.
+
 ### Fixed
 
-- **`Searcher.sort()`** failed on the whole list when one resource had malformed calendar data (like a bad `DUE`), no data, or only `VTIMEZONE` components.  Such resources are now placed last, in their original order, and a warning is logged.  A custom sort key that reads the calendar directly may still raise.  See https://github.com/pycalendar/icalendar-searcher/issues/33
+- **`Searcher.sort()`** failed on the whole list when one resource had malformed calendar data (like a bad `DUE`), no data, or only `VTIMEZONE` components.  Such resources are now placed last, in their original order.  Each malformed item is logged at debug level, a summary (per call) with a count on warning level.  A custom sort key that reads the calendar directly may still raise.  See https://github.com/pycalendar/icalendar-searcher/issues/33
 
 - **`Searcher.sort()`** on a generator raised `AttributeError` when no sort keys were set.  It now accepts any iterable and always returns a list.
 
-- **Case-insensitive** matching of `STATUS`, `TRIGGER;RELATED` and `RANGE=THISANDFUTURE`.  `STATUS:completed` is valid according to the RFC, but the task would not be excluded from the pending tasks list.  `TRIGGER;RELATED=end` in an alarm would also be anchored on `DTSTART`.  `RANGE=thisandfuture` is still ignored when expanding recurrences, pending https://github.com/niccokunzmann/python-recurring-ical-events/issues/310.
+- **Case-insensitive** matching of `STATUS`, `TRIGGER;RELATED` and `RANGE=THISANDFUTURE`.  `STATUS:completed` is valid according to the RFC, such a task was included on the pending tasks list.  `TRIGGER;RELATED=end` in an alarm would also be anchored on `DTSTART`.  `RANGE=thisandfuture` is still ignored when expanding recurrences, pending https://github.com/niccokunzmann/python-recurring-ical-events/issues/310.
 
-- **Contains** (and that's the default search operator - to mirror CalDAV search behaviour) could trigger some false positives for properties occurring multiple times (like COMMENT and ATTENDEE - the filter text would be matched towards `repr()`, which included the `vText` class name).  Properties like GEO, RRULE and datetime-values could raise errors or give wrong results.
+- **Contains** had multiple issues where repeated properties (like COMMENT and ATTENDEE), GEO, RRULE and datetime-values could raise errors or give wrong results.   ("contains" happens to be the default search operator - to mirror CalDAV search behaviour).  Lots of efforts have been put down in the release to get correct filtering on RRULE, EXDATE and RDATE.
 
-- **Filtering on RRULE, EXDATE and RDATE** now works.
+- Obscure corner case: an event with all occurrences masked by EXDATE is now filtered out from any search results.
 
-- **VTODO time-range boundaries**: the VTODO table of RFC 4791 section 9.9 uses inclusive bounds that differ from row to row, and the implementation reduced all rows to the VEVENT form.  A task with only `DUE`, only `COMPLETED`, or both `CREATED` and `COMPLETED`, or with `DTSTART` and `DURATION`, was wrongly included or excluded when the search range started or ended exactly on one of its timestamps.  The rows are now evaluated as written in the RFC.  Also, boundaries on task occurrences now mostly observe the rules in RFC 4791 9.9 - except some few corner cases waiting for an upstream bugfix.
+- **VTODO time-range boundaries**: the VTODO table of RFC 4791 section 9.9 uses inclusive bounds that differ from row to row, and it differs from VEVENT.  Also, the task has extra timestamps that are used for tasks missing both DTSTART and DUE.  The rows are now evaluated as written in the RFC, except some corner cases waiting for an upstream bugfix.
 
-- **VFREEBUSY time-range searches**: a time-range search over a `VFREEBUSY` component raised `TypeError` unless the component had both `DTSTART` and `DTEND`, and with both it was evaluated as if it were a `VEVENT`, so a search starting exactly at `DTEND` missed it.  The VFREEBUSY table of RFC 4791 section 9.9 is now followed: `DTSTART` and `DTEND` when both are present (`DTEND` inclusive), otherwise each `FREEBUSY` period, otherwise no match.  `DURATION` is ignored, as the RFC requires.
+- **VFREEBUSY time-range searches**: a time-range search over a `VFREEBUSY` component raised `TypeError` unless the component had both `DTSTART` and `DTEND`.  The boundaries as defined for VFREEBUSY in RFC 4791 section 9.9 was not followed.
 
 - **`filter_calendar()` split recurrence sets**: each subcomponent was checked on its own, so a recurring master was expanded without its `RECURRENCE-ID` overrides.  A moved occurrence still matched at its original time, and with `expand=True` it was returned twice, at the old and the new time.  A master and its overrides are now checked together as one recurrence set, as `filter()` already did, and without `expand` a match returns the whole set, master included.  Same-UID components that do not form a valid recurrence set (several `VFREEBUSY`, a duplicated master) are still checked one by one.
 
