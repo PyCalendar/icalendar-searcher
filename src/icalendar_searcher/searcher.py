@@ -35,6 +35,20 @@ _EDGE_ZONE = timedelta(days=2 * 366)
 ## The margin when a component is too odd to compute one from
 _FALLBACK_MARGIN = timedelta(days=366)
 
+## To get inclusive boundaries correct we need to widen some of the
+## searching windows with a small timedelta constant.
+_DELTA = timedelta(seconds=1)
+_DAY = timedelta(days=1)
+
+
+def _delta(ts: date, enable: bool) -> timedelta:
+    if not enable:
+        return timedelta(days=0)
+    elif isinstance(ts, datetime):
+        return _DELTA
+    else:
+        return _DAY
+
 
 log = logging.getLogger(__name__)
 
@@ -670,11 +684,13 @@ class Searcher(FilterMixin):
         comptypes_for_expansion = ["VTODO", "VEVENT", "VJOURNAL"] if expand_only else comptypesu
 
         if not _ignore_rrule_and_time and _recurs(first):
-            recurrence_set = self._expand_recurrences(recurrence_set, comptypes_for_expansion)
+            recurrence_set = self._expand_recurrences(
+                recurrence_set, comptypes_for_expansion, not expand_only
+            )
 
         if not expand_only:
-            ## OPTIMIZATION TODO: If the object was recurring, we should
-            ## probably trust recur.between to do the right thing?
+            ## We need to run self._check_range to make sure the boundaries conforms to
+            ## RFC4791.  RFC4791 follows another logic than the expand-logic.
             if not _ignore_rrule_and_time and (_start or _end):
                 recurrence_set = (
                     x
@@ -1154,7 +1170,7 @@ class Searcher(FilterMixin):
         return components
 
     def _expand_recurrences(
-        self, recurrence_set: list[Component], comptypesu: set[str]
+        self, recurrence_set: list[Component], comptypesu: set[str], widen: bool
     ) -> Iterable[Component]:
         """Expand recurring events within the searcher's time range.
 
@@ -1164,6 +1180,7 @@ class Searcher(FilterMixin):
 
         :param recurrence_set: List of calendar components to expand
         :param comptypesu: Set of component type strings (e.g., {"VEVENT", "VTODO"})
+        :param widen: make sure boundaries are covered, assume post-filtering
         :return: Iterable of expanded component instances
         """
         # Use local variables for start/end to avoid modifying searcher state
@@ -1205,13 +1222,16 @@ class Searcher(FilterMixin):
         try:
             recur = recurring_ical_events.of(cal, components=comptypesu)
             if end:
-                return recur.between(start, end)
+                return recur.between(start - _delta(start, widen), end + _delta(end, widen))
             return self._between_at_least(recur, recurrence_set, start, low, high)
         except OverflowError:
             ## recurring_ical_events widens the window by how long an
             ## occurrence lasts, which may be beyond the datetime range
             return recurrence_set
 
+    ## TODO: this partly duplicates logic from the recurring-events library
+    ## and should probably be removed / refactored.  The method seems to be
+    ## a bit out of scope of a searching/filtering library.
     def _between_at_least(
         self,
         recur: recurring_ical_events.CalendarQuery,

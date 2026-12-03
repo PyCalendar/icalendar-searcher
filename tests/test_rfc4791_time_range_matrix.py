@@ -24,6 +24,8 @@ UTC = timezone.utc
 H = timedelta(hours=1)
 T0 = datetime(2025, 6, 10, 12, 0, tzinfo=UTC)
 
+## TODO: we should test dates also ... but it seems rather non-trivial
+
 ## Search boundaries: every offset from -2h to +4h around T0, so that range
 ## edges coincide with, fall just before and just after each timestamp used.
 OFFSETS = range(-2, 5)
