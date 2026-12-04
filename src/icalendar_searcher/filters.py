@@ -42,6 +42,9 @@ def _vtodo_overlaps(
         ## icalendar reports an end (== DTSTART) even when there is none.
         due = None
     if dtstart and due:
+        ## I always considered due to be equivalent with dtstart + duration,
+        ## but the 9.9-table has a boundary asymmetry between duration and
+        ## due
         if "DURATION" in component:
             return start <= due and (end > dtstart or end >= due)
         return (start < due or start <= dtstart) and (end > dtstart or end >= due)
