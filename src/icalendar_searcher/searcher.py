@@ -41,13 +41,8 @@ _DELTA = timedelta(seconds=1)
 _DAY = timedelta(days=1)
 
 
-def _delta(ts: date, enable: bool) -> timedelta:
-    if not enable:
-        return timedelta(days=0)
-    elif isinstance(ts, datetime):
-        return _DELTA
-    else:
-        return _DAY
+def _delta(ts: date) -> timedelta:
+    return _DELTA if isinstance(ts, datetime) else _DAY
 
 
 log = logging.getLogger(__name__)
@@ -683,14 +678,37 @@ class Searcher(FilterMixin):
         ## if expand_only, expand all comptypes, otherwise only the comptypes specified in the filters
         comptypes_for_expansion = ["VTODO", "VEVENT", "VJOURNAL"] if expand_only else comptypesu
 
+        expanded = False
         if not _ignore_rrule_and_time and _recurs(first):
-            recurrence_set = self._expand_recurrences(
-                recurrence_set, comptypes_for_expansion, not expand_only
-            )
+            expanded = True
+            recurrence_set = self._expand_recurrences(recurrence_set, comptypes_for_expansion)
 
-        if not expand_only:
-            ## We need to run self._check_range to make sure the boundaries conforms to
-            ## RFC4791.  RFC4791 follows another logic than the expand-logic.
+        if expanded or not expand_only:
+            ## We should run self._check_range to make sure anything
+            ## outside the search range is filtered out - according to
+            ## the rules in RFC 4791, section 9.9.
+
+            ## For an expanded range: the recurring-ical-events
+            ## library is always excluding the boundaries.  Section
+            ## 9.9 says that the boundaries should sometimes be
+            ## included, other times not - so we cannot leave this
+            ## logic to the recurring-ical-events library.  With the
+            ## +/- _delta()-hack above we not only turn that into
+            ## "include all boundaries", but we also risk picking
+            ## extra occurrences that should not be included, so it's
+            ## needed to run post-filtering.  This also applies when
+            ## `expand_only` is given.
+
+            ## It has been decided to let the expand_only-mode stick
+            ## to the 9.9-rules when expanding.  The only known
+            ## use-case is from the caldav library when it wants to
+            ## let all the filtering logic happen on the server side,
+            ## but do the expansion client side - and then we
+            ## definitively want to follow RFC 4791.
+
+            ## In the case of expand_only set, the filtering should
+            ## only apply to what is actually expanded.  So this logic
+            ## should NOT run if expand_only and not expanded.
             if not _ignore_rrule_and_time and (_start or _end):
                 recurrence_set = (
                     x
@@ -698,6 +716,7 @@ class Searcher(FilterMixin):
                     if self._check_range(x, _start=_start, _end=_end, _tz=_tz)
                 )
 
+        if not expand_only:
             ## This if is just to save some few CPU cycles - skip filtering if it's not needed
             if not all(_compflags[x] for x in comptypesl):
                 recurrence_set = (x for x in recurrence_set if x.name in comptypesu)
@@ -1170,7 +1189,7 @@ class Searcher(FilterMixin):
         return components
 
     def _expand_recurrences(
-        self, recurrence_set: list[Component], comptypesu: set[str], widen: bool
+        self, recurrence_set: list[Component], comptypesu: set[str]
     ) -> Iterable[Component]:
         """Expand recurring events within the searcher's time range.
 
@@ -1180,7 +1199,6 @@ class Searcher(FilterMixin):
 
         :param recurrence_set: List of calendar components to expand
         :param comptypesu: Set of component type strings (e.g., {"VEVENT", "VTODO"})
-        :param widen: make sure boundaries are covered, assume post-filtering
         :return: Iterable of expanded component instances
         """
         # Use local variables for start/end to avoid modifying searcher state
@@ -1222,7 +1240,7 @@ class Searcher(FilterMixin):
         try:
             recur = recurring_ical_events.of(cal, components=comptypesu)
             if end:
-                return recur.between(start - _delta(start, widen), end + _delta(end, widen))
+                return recur.between(start - _delta(start), end + _delta(end))
             return self._between_at_least(recur, recurrence_set, start, low, high)
         except OverflowError:
             ## recurring_ical_events widens the window by how long an
