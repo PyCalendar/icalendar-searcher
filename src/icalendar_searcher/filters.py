@@ -316,12 +316,27 @@ class FilterMixin:
             if comp_key in component:
                 return False
         elif operator == "contains":
+            ## Does this really make sense?
+            ## 1) I have a feeling this logic belongs somewhere upstream
+            ## 2) Arguably, it doesn't make sense to do substring matching on
+            ##    non-string properties, we should rather raise an error
+            ##    when building the searcher object
+            def to_str(vobj: any) -> str:
+                """
+                Turns an object into a string
+                1) We cannot use .to_ical() on vText as it will add escape-sequences
+                2) We cannot use str() on non-vText as it will do a repr()
+                """
+                if isinstance(vobj, str):
+                    return vobj
+                return str(vobj) if isinstance(vobj, vText) else vobj.to_ical().decode()
+
             ## Property should contain the filter value (substring match)
             if comp_key not in component:
                 return False
 
             ## Convert to string for substring matching
-            filter_str = str(filter_value)
+            filter_str = to_str(filter_value)
 
             # Use collation function for text matching
             collation_fn = get_collation_function(
@@ -330,7 +345,8 @@ class FilterMixin:
             if not isinstance(comp_value, list):
                 comp_value = [comp_value]
             return any(
-                collation_fn(filter_str, str(single_comp_value)) for single_comp_value in comp_value
+                collation_fn(filter_str, to_str(single_comp_value))
+                for single_comp_value in comp_value
             )
         elif operator in ("==", "in"):
             ## Property should exactly match the filter value, or for

@@ -452,7 +452,16 @@ class Searcher(FilterMixin):
             elif comma_list.is_comma_list_key(key):
                 self._property_filters[key] = comma_list.store_filter_value(key, value)
             else:
-                self._property_filters[key] = types_factory.for_property(key)(value)
+                try:
+                    ## TOOD: This is awkward, can it be refactored?
+                    if key.lower() == "rrule" and isinstance(value, str):
+                        raise TypeError("For RRULE, dict is expected")
+                    self._property_filters[key] = types_factory.for_property(key)(value)
+                except TypeError:
+                    if operator == "contains":
+                        self._property_filters[key] = value
+                    else:
+                        raise
         self._property_operator[key] = operator
 
         # Determine collation strategy
@@ -678,9 +687,20 @@ class Searcher(FilterMixin):
         ## if expand_only, expand all comptypes, otherwise only the comptypes specified in the filters
         comptypes_for_expansion = ["VTODO", "VEVENT", "VJOURNAL"] if expand_only else comptypesu
 
+        ## This feels like a silly way to do things.
+        ## TODO: consider refactoring, perhaps move the logic to a
+        ## ._should_expand(...) method
         expanded = False
         if not _ignore_rrule_and_time and _recurs(first):
             expanded = True
+            ## Expansion does not make sense if we're doing any filtering on
+            ## RRULE, EXDATE, RDATE
+            for key in ("rrule", "exdate", "rdate"):
+                if key in self._property_operator:
+                    expanded = False
+
+        ## Expanded is a lie - but let's make it true ...
+        if expanded:
             recurrence_set = self._expand_recurrences(recurrence_set, comptypes_for_expansion)
 
         if expanded or not expand_only:
@@ -717,11 +737,12 @@ class Searcher(FilterMixin):
                 )
 
         if not expand_only:
-            ## This if is just to save some few CPU cycles - skip filtering if it's not needed
             if not all(_compflags[x] for x in comptypesl):
                 recurrence_set = (x for x in recurrence_set if x.name in comptypesu)
 
             ## Filter based on include_completed setting
+            ## TODO: we could probably save some CPU-cycles on skipping this
+            ## for events and journals?
             recurrence_set = (
                 x
                 for x in recurrence_set

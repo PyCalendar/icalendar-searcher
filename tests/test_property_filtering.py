@@ -3,6 +3,8 @@ Automated tests for property filtering functionality.
 Tests the _check_property_filters method and property filtering in check_component.
 """
 
+from datetime import datetime, timezone
+
 from icalendar import Event, Todo
 
 from icalendar_searcher import Searcher
@@ -32,6 +34,30 @@ def test_property_filter_contains_no_match() -> None:
 
     result = searcher.check_component(event)
     assert not result, "Event with 'Meeting with team' should not match 'contains' 'rain'"
+
+
+def test_no_repr() -> None:
+    """Property filter with 'contains' operator should not match on vDDD, vRecur, etc"""
+    event = Event()
+    event.add("uid", "123")
+    event.add("summary", "Meeting with team")
+    event.add("description", "Check up on Alice, Bob and Dave")
+    event.add("dtstart", datetime(2026, 6, 5, 12, 0, tzinfo=timezone.utc))
+    event.add("rrule", {"freq": "daily"})
+
+    for neg_searches in (("DTSTART", "vDDD"), ("RRULE", "vRecur")):
+        searcher = Searcher(event=True)
+        searcher.add_property_filter(*neg_searches, operator="contains")
+        assert not searcher.check_component(event)
+
+    for pos_searches in (
+        ("DTSTART", "5T12"),
+        ("RRULE", "FREQ=DAILY"),
+        ("DESCRIPTION", "Alice, Bob"),
+    ):
+        searcher = Searcher(event=True)
+        searcher.add_property_filter(*pos_searches, operator="contains")
+        assert searcher.check_component(event)
 
 
 def test_property_filter_contains_case_insensitive() -> None:
