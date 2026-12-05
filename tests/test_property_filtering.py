@@ -44,8 +44,15 @@ def test_no_repr() -> None:
     event.add("description", "Check up on Alice, Bob and Dave")
     event.add("dtstart", datetime(2026, 6, 5, 12, 0, tzinfo=timezone.utc))
     event.add("rrule", {"freq": "daily"})
+    event.add("geo", (40.42366627517874, 27.065104475637085))
+    event.add("priority", 4)
 
-    for neg_searches in (("DTSTART", "vDDD"), ("RRULE", "vRecur")):
+    for neg_searches in (
+        ("DTSTART", "vDDD"),
+        ("RRULE", "vRecur"),
+        ("GEO", "vGeo"),
+        ("PRIORITY", "3"),
+    ):
         searcher = Searcher(event=True)
         searcher.add_property_filter(*neg_searches, operator="contains")
         assert not searcher.check_component(event)
@@ -54,10 +61,29 @@ def test_no_repr() -> None:
         ("DTSTART", "5T12"),
         ("RRULE", "FREQ=DAILY"),
         ("DESCRIPTION", "Alice, Bob"),
+        ("GEO", "40.423"),
+        ("PRIORITY", 4),
+        ("PRIORITY", "4"),
     ):
         searcher = Searcher(event=True)
         searcher.add_property_filter(*pos_searches, operator="contains")
         assert searcher.check_component(event)
+
+
+def test_rrule_and_date() -> None:
+    event = Event()
+    event.add("uid", "123")
+    event.add("summary", "Meeting with team")
+    event.add("dtstart", datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc))
+    event.add("rrule", {"freq": "daily"})
+
+    searcher = Searcher(
+        event=True, start=datetime(2026, 2, 1, 0, 0), end=datetime(2026, 2, 3, 0, 0), expand=True
+    )
+    searcher.add_property_filter("rrule", {"freq": "daily"})
+    hits = searcher.check_component(event)
+    ## two full days - two hits for the daily event
+    assert len(list(hits)) == 2
 
 
 def test_property_filter_contains_case_insensitive() -> None:

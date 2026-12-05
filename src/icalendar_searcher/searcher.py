@@ -454,10 +454,17 @@ class Searcher(FilterMixin):
             else:
                 try:
                     ## TOOD: This is awkward, can it be refactored?
+                    ## Actually, I'd argue this is a bug in icalendar,
+                    ## give the type factories for geo and rrule a string
+                    ## and weird objects are created.  But still, we need
+                    ## the possibility to pass weird strings to do substring
+                    ## search.
+                    if key.lower() == "geo" and isinstance(value, str):
+                        raise TypeError("For GEO, a tuple is expected")
                     if key.lower() == "rrule" and isinstance(value, str):
                         raise TypeError("For RRULE, dict is expected")
                     self._property_filters[key] = types_factory.for_property(key)(value)
-                except TypeError:
+                except (TypeError, ValueError):
                     if operator == "contains":
                         self._property_filters[key] = value
                     else:
@@ -687,21 +694,14 @@ class Searcher(FilterMixin):
         ## if expand_only, expand all comptypes, otherwise only the comptypes specified in the filters
         comptypes_for_expansion = ["VTODO", "VEVENT", "VJOURNAL"] if expand_only else comptypesu
 
-        ## This feels like a silly way to do things.
-        ## TODO: consider refactoring, perhaps move the logic to a
-        ## ._should_expand(...) method
         expanded = False
-        if not _ignore_rrule_and_time and _recurs(first):
-            expanded = True
-            ## Expansion does not make sense if we're doing any filtering on
-            ## RRULE, EXDATE, RDATE
-            for key in ("rrule", "exdate", "rdate"):
-                if key in self._property_operator:
-                    expanded = False
-
-        ## Expanded is a lie - but let's make it true ...
-        if expanded:
+        if (
+            not _ignore_rrule_and_time
+            and _recurs(first)
+            and (self.expand or _start or _end or _alarm_start or _alarm_end)
+        ):
             recurrence_set = self._expand_recurrences(recurrence_set, comptypes_for_expansion)
+            expanded = True
 
         if expanded or not expand_only:
             ## We should run self._check_range to make sure anything
@@ -754,7 +754,9 @@ class Searcher(FilterMixin):
                 recurrence_set = (
                     x
                     for x in recurrence_set
-                    if self._check_property_filters(x, skip_undef=skip_undef_for_expanded)
+                    if self._check_property_filters(
+                        x, skip_undef=skip_undef_for_expanded, skip_rrule=expanded
+                    )
                 )
 
             ## Apply alarm filters

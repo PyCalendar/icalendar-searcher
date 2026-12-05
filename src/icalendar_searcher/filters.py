@@ -243,7 +243,9 @@ class FilterMixin:
     ## DISCLAIMER: partly AI-generated code.  Refactored a bit by human hands
     ## Should be refactored more, there is quite some code duplication here.
     ## Code duplication is bad, IMO.
-    def _check_property_filters(self, component: Component, skip_undef: bool = False) -> bool:
+    def _check_property_filters(
+        self, component: Component, skip_undef: bool = False, skip_rrule: bool = False
+    ) -> bool:
         """Check if a component matches all property filters.
 
         :param component: A single calendar component
@@ -256,6 +258,8 @@ class FilterMixin:
         :return: True if the component matches all property filters, False otherwise
         """
         for key, operator in self._property_operator.items():
+            if skip_rrule and key in ("rrule", "rdate", "exdate"):
+                continue
             if not self._check_property_filter(component, key, operator, skip_undef):
                 return False
         return True
@@ -316,12 +320,12 @@ class FilterMixin:
             if comp_key in component:
                 return False
         elif operator == "contains":
-            ## Does this really make sense?
+            ## Does the to_str below really make sense?
             ## 1) I have a feeling this logic belongs somewhere upstream
             ## 2) Arguably, it doesn't make sense to do substring matching on
             ##    non-string properties, we should rather raise an error
             ##    when building the searcher object
-            def to_str(vobj: any) -> str:
+            def to_str_or_bytes(vobj: Any) -> str | bytes:
                 """
                 Turns an object into a string
                 1) We cannot use .to_ical() on vText as it will add escape-sequences
@@ -329,7 +333,13 @@ class FilterMixin:
                 """
                 if isinstance(vobj, str):
                     return vobj
-                return str(vobj) if isinstance(vobj, vText) else vobj.to_ical().decode()
+                return str(vobj) if isinstance(vobj, vText) else vobj.to_ical()
+
+            def to_str(vobj: Any) -> str:
+                ret = to_str_or_bytes(vobj)
+                if hasattr(ret, "decode"):
+                    ret = ret.decode()
+                return ret
 
             ## Property should contain the filter value (substring match)
             if comp_key not in component:
