@@ -5,7 +5,8 @@ Tests the _check_property_filters method and property filtering in check_compone
 
 from datetime import datetime, timezone
 
-from icalendar import Event, Todo
+import pytest
+from icalendar import Calendar, Event, Todo
 
 from icalendar_searcher import Searcher
 
@@ -281,3 +282,53 @@ def test_check_property_filters_no_filters() -> None:
 
     # No filters added
     assert searcher._check_property_filters(event), "Should match when no filters set"
+
+
+## A daily event, containing one overridden occurrence with moved DTSTART.
+OVERRIDDEN_SERIES = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//PyCal//icalendar//EN
+BEGIN:VEVENT
+UID:overridden-series
+DTSTAMP:20260101T000000Z
+DTSTART:20260501T100000Z
+DTEND:20260501T110000Z
+RRULE:FREQ=DAILY
+SUMMARY:Daily standup
+END:VEVENT
+BEGIN:VEVENT
+UID:overridden-series
+DTSTAMP:20260101T000000Z
+RECURRENCE-ID:20260601T100000Z
+DTSTART:20260601T150000Z
+DTEND:20260601T160000Z
+SUMMARY:Daily standup (moved)
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+@pytest.mark.parametrize("expand", [True, False])
+def test_rrule_filter_rejects_override_of_rejected_series(expand: bool) -> None:
+    """Exposing a bug in b62fe2b02fb0bd4c30eaf577de98e43008f4d722 - there should be no match here"""
+    event = Calendar.from_ical(OVERRIDDEN_SERIES)
+    searcher = Searcher(
+        event=True,
+        start=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        end=datetime(2026, 6, 3, tzinfo=timezone.utc),
+        expand=expand,
+    )
+    searcher.add_property_filter("RRULE", {"freq": "weekly"}, operator="==")
+    result = searcher.check_component(event)
+    assert not result or not list(result)
+
+
+def test_all_occurrences_exdated_without_range() -> None:
+    """This is a tricky corner case: the event is basically empty.  EXDATE is used on all the possible occurrences.  It should not pass any filters, as there are no occurrences."""
+    event = Event()
+    event.add("uid", "all-exdated")
+    event.add("dtstart", datetime(2026, 6, 1, 10, 0, tzinfo=timezone.utc))
+    event.add("rrule", {"freq": "daily", "count": 1})
+    event.add("exdate", datetime(2026, 6, 1, 10, 0, tzinfo=timezone.utc))
+    searcher = Searcher(event=True)
+    assert not searcher.check_component(event)

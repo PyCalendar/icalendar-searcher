@@ -240,11 +240,12 @@ class FilterMixin:
 
         return True
 
-    ## DISCLAIMER: partly AI-generated code.  Refactored a bit by human hands
-    ## Should be refactored more, there is quite some code duplication here.
-    ## Code duplication is bad, IMO.
     def _check_property_filters(
-        self, component: Component, skip_undef: bool = False, skip_rrule: bool = False
+        self,
+        component: Component,
+        skip_undef: bool = False,
+        skip_rrule: bool = False,
+        recurrence_keys_only: bool = False,
     ) -> bool:
         """Check if a component matches all property filters.
 
@@ -258,7 +259,10 @@ class FilterMixin:
         :return: True if the component matches all property filters, False otherwise
         """
         for key, operator in self._property_operator.items():
-            if skip_rrule and key in ("rrule", "rdate", "exdate"):
+            if key in ("rrule", "rdate", "exdate"):
+                if skip_rrule:
+                    continue
+            elif recurrence_keys_only:
                 continue
             if not self._check_property_filter(component, key, operator, skip_undef):
                 return False

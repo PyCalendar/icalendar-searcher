@@ -533,6 +533,7 @@ class Searcher(FilterMixin):
         component: Calendar | Component | CalendarObjectResource,
         expand_only: bool = False,
         _ignore_rrule_and_time: bool = False,
+        _recurrence_keys_only: bool = False,
     ) -> Iterable[Component]:
         """Checks if one component (or recurrence set) matches the
         filters.  If the component parameter is a calendar containing
@@ -628,7 +629,9 @@ class Searcher(FilterMixin):
 
         ## 3) if the base element does not match, there may still be
         ## special cases matching.  We solve this by running the
-        ## filter logics on all but the
+        ## filter logics on all the overrides.  The exception
+        ## is if there are rrule, rdate or exdate in the
+        ## filters; in thaf case there will be no match
 
         ## 4) if the base element matches, we may need to expand it
 
@@ -639,11 +642,21 @@ class Searcher(FilterMixin):
         ## event does not have them explicitly set, causing false negatives.
         skip_undef_for_expanded = False
 
+        base_element_match = False
+
         first = orig_recurrence_set[0]
-        if not expand_only and _recurs(first) and not _ignore_rrule_and_time:
+        if (
+            not expand_only
+            and _recurs(first)
+            and not _ignore_rrule_and_time
+            and not _recurrence_keys_only
+        ):
             ## TODO: implement logic above
             base_element_match = self.check_component(first, _ignore_rrule_and_time=True)
             if not base_element_match:
+                ## If the base element fails on any recurrence keys, then the while series is a lost cause
+                if not self.check_component(first, _recurrence_keys_only=True):
+                    return None
                 ## Base element is to be ignored.  recurrence_set is still a list
                 recurrence_set = recurrence_set[1:]  # Remove first element (base), keep exceptions
             else:
@@ -684,8 +697,9 @@ class Searcher(FilterMixin):
         comptypes_for_expansion = ["VTODO", "VEVENT", "VJOURNAL"] if expand_only else comptypesu
 
         expanded = False
-        if (
-            not _ignore_rrule_and_time
+        if base_element_match or (
+            not _recurrence_keys_only
+            and not _ignore_rrule_and_time
             and _recurs(first)
             and (self.expand or _start or _end or _alarm_start or _alarm_end)
         ):
@@ -718,7 +732,7 @@ class Searcher(FilterMixin):
             ## In the case of expand_only set, the filtering should
             ## only apply to what is actually expanded.  So this logic
             ## should NOT run if expand_only and not expanded.
-            if not _ignore_rrule_and_time and (_start or _end):
+            if not _ignore_rrule_and_time and not _recurrence_keys_only and (_start or _end):
                 recurrence_set = (
                     x
                     for x in recurrence_set
@@ -726,17 +740,18 @@ class Searcher(FilterMixin):
                 )
 
         if not expand_only:
-            if not all(_compflags[x] for x in comptypesl):
+            if not _recurrence_keys_only and not all(_compflags[x] for x in comptypesl):
                 recurrence_set = (x for x in recurrence_set if x.name in comptypesu)
 
             ## Filter based on include_completed setting
             ## TODO: we could probably save some CPU-cycles on skipping this
             ## for events and journals?
-            recurrence_set = (
-                x
-                for x in recurrence_set
-                if self._check_completed_filter(x, _include_completed=_include_completed)
-            )
+            if not _recurrence_keys_only:
+                recurrence_set = (
+                    x
+                    for x in recurrence_set
+                    if self._check_completed_filter(x, _include_completed=_include_completed)
+                )
 
             ## Apply property filters
             if self._property_filters or self._property_operator:
@@ -744,12 +759,19 @@ class Searcher(FilterMixin):
                     x
                     for x in recurrence_set
                     if self._check_property_filters(
-                        x, skip_undef=skip_undef_for_expanded, skip_rrule=expanded
+                        x,
+                        skip_undef=skip_undef_for_expanded,
+                        skip_rrule=expanded,
+                        recurrence_keys_only=_recurrence_keys_only,
                     )
                 )
 
             ## Apply alarm filters
-            if not _ignore_rrule_and_time and (_alarm_start or _alarm_end):
+            if (
+                not _recurrence_keys_only
+                and not _ignore_rrule_and_time
+                and (_alarm_start or _alarm_end)
+            ):
                 recurrence_set = (
                     x
                     for x in recurrence_set
@@ -758,11 +780,11 @@ class Searcher(FilterMixin):
                     )
                 )
 
-        if self.expand:
+        if self.expand and not _recurrence_keys_only:
             ## TODO: fix wrapping, if needed
             return _iterable_or_false(recurrence_set)
         else:
-            if next(recurrence_set, None):
+            if next(iter(recurrence_set), None):
                 return orig_recurrence_set
             else:
                 return None
