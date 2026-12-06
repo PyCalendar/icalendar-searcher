@@ -452,23 +452,12 @@ class Searcher(FilterMixin):
             elif comma_list.is_comma_list_key(key):
                 self._property_filters[key] = comma_list.store_filter_value(key, value)
             else:
-                try:
-                    ## TOOD: This is awkward, can it be refactored?
-                    ## Actually, I'd argue this is a bug in icalendar,
-                    ## give the type factories for geo and rrule a string
-                    ## and weird objects are created.  But still, we need
-                    ## the possibility to pass weird strings to do substring
-                    ## search.
-                    if key.lower() == "geo" and isinstance(value, str):
-                        raise TypeError("For GEO, a tuple is expected")
-                    if key.lower() == "rrule" and isinstance(value, str):
-                        raise TypeError("For RRULE, dict is expected")
+                ## For substring matches it makes no point converting a string search term (aka "needle", while the icalendar data to be searched is the "haystack") to a vType.
+                if operator == "contains" and isinstance(value, str):
+                    self._property_filters[key] = value
+                else:
                     self._property_filters[key] = types_factory.for_property(key)(value)
-                except (TypeError, ValueError):
-                    if operator == "contains":
-                        self._property_filters[key] = value
-                    else:
-                        raise
+
         self._property_operator[key] = operator
 
         # Determine collation strategy
