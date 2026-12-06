@@ -47,17 +47,17 @@ def test_no_repr() -> None:
     event.add("geo", (40.42366627517874, 27.065104475637085))
     event.add("priority", 4)
 
-    for neg_searches in (
+    for neg_search in (
         ("DTSTART", "vDDD"),
         ("RRULE", "vRecur"),
         ("GEO", "vGeo"),
         ("PRIORITY", "3"),
     ):
         searcher = Searcher(event=True)
-        searcher.add_property_filter(*neg_searches, operator="contains")
+        searcher.add_property_filter(*neg_search, operator="contains")
         assert not searcher.check_component(event)
 
-    for pos_searches in (
+    for pos_search in (
         ("DTSTART", "5T12"),
         ("RRULE", "FREQ=DAILY"),
         ("DESCRIPTION", "Alice, Bob"),
@@ -66,7 +66,9 @@ def test_no_repr() -> None:
         ("PRIORITY", "4"),
     ):
         searcher = Searcher(event=True)
-        searcher.add_property_filter(*pos_searches, operator="contains")
+        searcher.add_property_filter(*pos_search, operator="contains")
+        for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
+            searcher.add_property_filter(non_defined_entity, None, operator="undef")
         assert searcher.check_component(event)
 
 
@@ -84,6 +86,17 @@ def test_rrule_and_date() -> None:
     hits = searcher.check_component(event)
     ## two full days - two hits for the daily event
     assert len(list(hits)) == 2
+    for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
+        searcher = Searcher(
+            event=True,
+            start=datetime(2026, 2, 1, 0, 0),
+            end=datetime(2026, 2, 3, 0, 0),
+            expand=True,
+        )
+        searcher.add_property_filter(non_defined_entity, None, operator="undef")
+        for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
+            searcher.add_property_filter(non_defined_entity, None, operator="undef")
+        assert len(list(searcher.check_component(event))) == 2
 
 
 def test_property_filter_contains_case_insensitive() -> None:

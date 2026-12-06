@@ -320,23 +320,27 @@ class FilterMixin:
             if comp_key in component:
                 return False
         elif operator == "contains":
-            ## Does the to_str below really make sense?
+            ## TODO: Does the to_str below really make sense?
             ## 1) I have a feeling this logic belongs somewhere upstream
             ## 2) Arguably, it doesn't make sense to do substring matching on
             ##    non-string properties, we should rather raise an error
             ##    when building the searcher object
-            def to_str_or_bytes(vobj: Any) -> str | bytes:
+            ## TODO: to_str1 should be renamed to_str and to_str below should be
+            ##    removed, as soon as the upstream issue https://github.com/PyCalendar/icalendar/issues/582 is fixed
+            def to_str1(vobj: Any) -> str | bytes:
                 """
                 Turns an object into a string
                 1) We cannot use .to_ical() on vText as it will add escape-sequences
                 2) We cannot use str() on non-vText as it will do a repr()
                 """
                 if isinstance(vobj, str):
-                    return vobj
-                return str(vobj) if isinstance(vobj, vText) else vobj.to_ical()
+                    ## vText is a str instance
+                    ## make sure to return a clean str
+                    return str(vobj)
+                return vobj.to_ical()
 
             def to_str(vobj: Any) -> str:
-                ret = to_str_or_bytes(vobj)
+                ret = to_str1(vobj)
                 if hasattr(ret, "decode"):
                     ret = ret.decode()
                 return ret
