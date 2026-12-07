@@ -555,6 +555,8 @@ class Searcher(FilterMixin):
 
         :param component: Todo, Event, Calendar or such
         :param expand_only: Don't do any filtering, just expand
+        :param _ignore_rrule_and_time: Internal, used recursively
+        :param _recurrence_keys_only: Internal, used recursively
 
         """
         ## For consistant and predictable return value, we need to
@@ -628,10 +630,11 @@ class Searcher(FilterMixin):
         ## None/False
 
         ## 3) if the base element does not match, there may still be
-        ## special cases matching.  We solve this by running the
-        ## filter logics on all the overrides.  The exception
-        ## is if there are rrule, rdate or exdate in the
-        ## filters; in thaf case there will be no match
+        ## special cases (overridden occurrences) matching.  We solve
+        ## this by running the filter logics on all the overrides.
+        ## The exception is if the master fails on rrule, rdate or exdate
+        ## filters - since those properties only exists on the master,
+        ## a failure on master is a failure for the whole recurrence set.
 
         ## 4) if the base element matches, we may need to expand it
 
@@ -651,10 +654,9 @@ class Searcher(FilterMixin):
             and not _ignore_rrule_and_time
             and not _recurrence_keys_only
         ):
-            ## TODO: implement logic above
             base_element_match = self.check_component(first, _ignore_rrule_and_time=True)
             if not base_element_match:
-                ## If the base element fails on any recurrence keys, then the while series is a lost cause
+                ## If the base element fails on any recurrence keys, then the whole series is a lost cause
                 if not self.check_component(first, _recurrence_keys_only=True):
                     return None
                 ## Base element is to be ignored.  recurrence_set is still a list
@@ -716,11 +718,11 @@ class Searcher(FilterMixin):
             ## 9.9 says that the boundaries should sometimes be
             ## included, other times not - so we cannot leave this
             ## logic to the recurring-ical-events library.  With the
-            ## +/- _delta()-hack above we not only turn that into
-            ## "include all boundaries", but we also risk picking
-            ## extra occurrences that should not be included, so it's
-            ## needed to run post-filtering.  This also applies when
-            ## `expand_only` is given.
+            ## +/- _delta()-hack applied to the expansion not only
+            ## turn that into "include all boundaries", but we also
+            ## risk picking extra occurrences that should not be
+            ## included, so it's needed to run post-filtering.  This
+            ## also applies when `expand_only` is given.
 
             ## It has been decided to let the expand_only-mode stick
             ## to the 9.9-rules when expanding.  The only known
