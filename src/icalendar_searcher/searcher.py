@@ -452,7 +452,10 @@ class Searcher(FilterMixin):
             elif comma_list.is_comma_list_key(key):
                 self._property_filters[key] = comma_list.store_filter_value(key, value)
             else:
-                ## For substring matches it makes no point converting a string search term (aka "needle", while the icalendar data to be searched is the "haystack") to a vType.
+                ## For substring matches there is no point trying to convert
+                ## a needle to a vType.
+                ## (jargon: the search term is the "needle", while the
+                ## icalendar data to be searched is the "haystack")
                 if operator in ("contains", "!contains") and isinstance(value, str):
                     self._property_filters[key] = value
                 else:
@@ -658,7 +661,8 @@ class Searcher(FilterMixin):
             base_element_match_rrule = self.check_component(
                 first, _recurrence_keys_only=True, _ignore_rrule_and_time=True
             )
-            base_element_match = self.check_component(first, _ignore_rrule_and_time=True)
+            if base_element_match_rrule:
+                base_element_match = self.check_component(first, _ignore_rrule_and_time=True)
             if not base_element_match:
                 ## If the base element fails on any recurrence keys, then the whole series is a lost cause
                 if not self.check_component(first, _recurrence_keys_only=True):

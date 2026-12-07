@@ -93,16 +93,14 @@ def test_rrule_and_date() -> None:
     hits = searcher.check_component(event)
     ## two full days - two hits for the daily event
     assert len(list(hits)) == 2
+    searcher = Searcher(
+        event=True,
+        start=datetime(2026, 2, 1, 0, 0),
+        end=datetime(2026, 2, 3, 0, 0),
+        expand=True,
+    )
     for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
-        searcher = Searcher(
-            event=True,
-            start=datetime(2026, 2, 1, 0, 0),
-            end=datetime(2026, 2, 3, 0, 0),
-            expand=True,
-        )
         searcher.add_property_filter(non_defined_entity, None, operator="undef")
-        for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
-            searcher.add_property_filter(non_defined_entity, None, operator="undef")
         assert len(list(searcher.check_component(event))) == 2
 
 
@@ -393,8 +391,6 @@ def test_override_matches_rrule_and_summary_filter() -> None:
 
     ## Assert occurrence not found
     for searcher in (range_not_including_overridden_occurrence,):
-        searcher.add_property_filter("SUMMARY", "moved")
-        searcher.add_property_filter("RRULE", "DAILY")
         result = searcher.check_component(Calendar.from_ical(OVERRIDDEN_SERIES))
         assert not result
 
