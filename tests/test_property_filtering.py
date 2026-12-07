@@ -3,7 +3,10 @@ Automated tests for property filtering functionality.
 Tests the _check_property_filters method and property filtering in check_component.
 """
 
-from icalendar import Event, Todo
+from datetime import datetime, timezone
+
+import pytest
+from icalendar import Calendar, Event, Todo
 
 from icalendar_searcher import Searcher
 
@@ -32,6 +35,73 @@ def test_property_filter_contains_no_match() -> None:
 
     result = searcher.check_component(event)
     assert not result, "Event with 'Meeting with team' should not match 'contains' 'rain'"
+
+
+## Helper for the next test.  ((property, value), expected_result)
+searches = (
+    (("DTSTART", "vDDD"), False),
+    (("RRULE", "vRecur"), False),
+    (("GEO", "vGeo"), False),
+    (("PRIORITY", "3"), False),
+    (("DTSTART", "5T12"), True),
+    (("RRULE", "FREQ=DAILY"), True),
+    (("DESCRIPTION", "Alice, Bob"), True),
+    (("GEO", "40.423"), True),
+    (("PRIORITY", 4), True),
+    (("PRIORITY", "4"), True),
+)
+searches = [(s[0], "contains", s[1]) for s in searches] + [
+    (s[0], "!contains", not s[1]) for s in searches
+]
+
+
+@pytest.mark.parametrize("search_term,operator,expectation", searches)
+def test_no_repr(search_term: tuple, operator: str, expectation: bool) -> None:
+    """At some point property filter with 'contains' operator had various issues with timestamps, ints, GEO-coordinates, RRULE, etc.  This test exposed those issues"""
+    event = Event()
+    event.add("uid", "123")
+    event.add("summary", "Meeting with team")
+    event.add("description", "Check up on Alice, Bob and Dave")
+    event.add("dtstart", datetime(2026, 6, 5, 12, 0, tzinfo=timezone.utc))
+    event.add("rrule", {"freq": "daily"})
+    event.add("geo", (40.42366627517874, 27.065104475637085))
+    event.add("priority", 4)
+
+    searcher = Searcher(event=True)
+    searcher.add_property_filter(*search_term, operator=operator)
+    assert bool(searcher.check_component(event)) == expectation
+
+    ## Compounding it with an undef filter
+    searcher = Searcher(event=True)
+    searcher.add_property_filter(*search_term, operator=operator)
+    for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
+        searcher.add_property_filter(non_defined_entity, None, operator="undef")
+        assert bool(searcher.check_component(event)) == expectation
+
+
+def test_rrule_and_date() -> None:
+    event = Event()
+    event.add("uid", "123")
+    event.add("summary", "Meeting with team")
+    event.add("dtstart", datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc))
+    event.add("rrule", {"freq": "daily"})
+
+    searcher = Searcher(
+        event=True, start=datetime(2026, 2, 1, 0, 0), end=datetime(2026, 2, 3, 0, 0), expand=True
+    )
+    searcher.add_property_filter("rrule", {"freq": "daily"})
+    hits = searcher.check_component(event)
+    ## two full days - two hits for the daily event
+    assert len(list(hits)) == 2
+    searcher = Searcher(
+        event=True,
+        start=datetime(2026, 2, 1, 0, 0),
+        end=datetime(2026, 2, 3, 0, 0),
+        expand=True,
+    )
+    for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
+        searcher.add_property_filter(non_defined_entity, None, operator="undef")
+        assert len(list(searcher.check_component(event))) == 2
 
 
 def test_property_filter_contains_case_insensitive() -> None:
@@ -216,3 +286,134 @@ def test_check_property_filters_no_filters() -> None:
 
     # No filters added
     assert searcher._check_property_filters(event), "Should match when no filters set"
+
+
+## A daily event, containing one overridden occurrence with moved DTSTART.
+OVERRIDDEN_SERIES = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//PyCal//icalendar//EN
+BEGIN:VEVENT
+UID:overridden-series
+DTSTAMP:20260101T000000Z
+DTSTART:20260501T100000Z
+DTEND:20260501T110000Z
+RRULE:FREQ=DAILY
+SUMMARY:Daily standup
+END:VEVENT
+BEGIN:VEVENT
+UID:overridden-series
+DTSTAMP:20260101T000000Z
+RECURRENCE-ID:20260601T100000Z
+DTSTART:20260601T150000Z
+DTEND:20260601T160000Z
+SUMMARY:Daily standup (moved)
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+@pytest.mark.parametrize("expand", [True, False])
+def test_rrule_filter_rejects_override_of_rejected_series(expand: bool) -> None:
+    """Exposing a bug introduced in the RRULE-filter some few commits ago - the base/master component did not match the RRULE-filter, but the instances would still be reported as findings"""
+    event = Calendar.from_ical(OVERRIDDEN_SERIES)
+    searcher = Searcher(
+        event=True,
+        start=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        end=datetime(2026, 6, 3, tzinfo=timezone.utc),
+        expand=expand,
+    )
+    searcher.add_property_filter("RRULE", {"freq": "weekly"}, operator="==")
+    result = searcher.check_component(event)
+    assert not result or not list(result)
+
+
+def test_all_occurrences_exdated_without_range() -> None:
+    """This is a tricky corner case: the event is basically empty.  EXDATE is used on all the possible occurrences.  It should not pass any filters, as there are no occurrences."""
+    event = Event()
+    event.add("uid", "all-exdated")
+    event.add("dtstart", datetime(2026, 6, 1, 10, 0, tzinfo=timezone.utc))
+    event.add("rrule", {"freq": "daily", "count": 1})
+    event.add("exdate", datetime(2026, 6, 1, 10, 0, tzinfo=timezone.utc))
+    searcher = Searcher(event=True)
+    assert not searcher.check_component(event)
+
+
+def test_override_matches_rrule_and_summary_filter() -> None:
+    """Exposing yet some more review findings from Claude on corner
+    cases not being correctly filtered.
+
+    A search filter on RRULE (matching the master) and a SUMMARY
+    (matches the overriden occurrence).  This should yield matches.
+    When the test was introduced it would only pass the filter if
+    either a search range or `expand` was requested.
+
+    """
+    ## All those search objects should find the occurrence
+    no_range_no_expand = Searcher(event=True)
+    no_range_expand = Searcher(event=True, expand=True)
+    range_no_expand = Searcher(
+        event=True,
+        start=datetime(2026, 6, 1, 8, 0, tzinfo=timezone.utc),
+        end=datetime(2026, 6, 3, 8, 0, tzinfo=timezone.utc),
+    )
+    range_expand = Searcher(
+        event=True,
+        start=datetime(2026, 6, 1, 8, 0, tzinfo=timezone.utc),
+        end=datetime(2026, 6, 3, 8, 0, tzinfo=timezone.utc),
+        expand=True,
+    )
+
+    ## This one should not find the occurrence
+    range_not_including_overridden_occurrence = Searcher(
+        event=True,
+        start=datetime(2026, 6, 2, 8, 0, tzinfo=timezone.utc),
+        end=datetime(2026, 6, 5, 8, 0, tzinfo=timezone.utc),
+        expand=True,
+    )
+
+    ## Add property filters to the searchers
+    for searcher in (
+        no_range_no_expand,
+        no_range_expand,
+        range_no_expand,
+        range_expand,
+        range_not_including_overridden_occurrence,
+    ):
+        searcher.add_property_filter("SUMMARY", "moved")
+        searcher.add_property_filter("RRULE", "DAILY")
+
+    ## Assert occurrence found
+    for searcher in (no_range_no_expand, no_range_expand, range_no_expand, range_expand):
+        result = searcher.check_component(Calendar.from_ical(OVERRIDDEN_SERIES))
+        assert result
+        summaries = [str(x["SUMMARY"]) for x in result]
+        assert "Daily standup (moved)" in summaries
+
+    ## Assert occurrence not found
+    for searcher in (range_not_including_overridden_occurrence,):
+        result = searcher.check_component(Calendar.from_ical(OVERRIDDEN_SERIES))
+        assert not result
+
+
+def test_contains_on_raw_python_value() -> None:
+    """Exposing yet some more review findings from Claude on corner
+    cases not being correctly filtered.
+
+    If a property in the icalendar object holds a raw int, it should still match a substring search
+
+    When this test was written, ``contains`` raised AttributeError.
+    """
+    event = Event().new()
+
+    ## This passed when the test was written.  An object of type
+    ## icalendar.pop.integer.vInt would be created.
+    event.add("priority", 4)
+    searcher = Searcher(event=True)
+    searcher.add_property_filter("PRIORITY", "4", operator="contains")
+    assert searcher.check_component(event)
+
+    ## This failed when the test was written.
+    event["PRIORITY"] = 4
+    searcher = Searcher(event=True)
+    searcher.add_property_filter("PRIORITY", "4", operator="contains")
+    assert searcher.check_component(event)

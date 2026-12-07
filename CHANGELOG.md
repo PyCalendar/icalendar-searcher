@@ -21,13 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`Searcher.sort()`** on a generator raised `AttributeError` when no sort keys were set.  It now accepts any iterable and always returns a list.
 
-- **Boundaries on task occurrences** should observe the rules in RFC 4791 9.9 - though we still have some broken corner issues pending an upstream bugfix.
-
 - **Case-insensitive** matching of `STATUS`, `TRIGGER;RELATED` and `RANGE=THISANDFUTURE`.  `STATUS:completed` is valid according to the RFC, but the task would not be excluded from the pending tasks list.  `TRIGGER;RELATED=end` in an alarm would also be anchored on `DTSTART`.  `RANGE=thisandfuture` is still ignored when expanding recurrences, pending https://github.com/niccokunzmann/python-recurring-ical-events/issues/310.
 
-- **Contains** could trigger some false positives for properties occurring multiple times (like COMMENT and ATTENDEE - the filter text would be matched towards `repr()`, which included the `vText` class name).
+- **Contains** (and that's the default search operator - to mirror CalDAV search behaviour) could trigger some false positives for properties occurring multiple times (like COMMENT and ATTENDEE - the filter text would be matched towards `repr()`, which included the `vText` class name).  Properties like GEO, RRULE and datetime-values could raise errors or give wrong results.
 
-- **VTODO time-range boundaries**: the VTODO table of RFC 4791 section 9.9 uses inclusive bounds that differ from row to row, and the implementation reduced all rows to the VEVENT form.  A task with only `DUE`, only `COMPLETED`, or both `CREATED` and `COMPLETED`, or with `DTSTART` and `DURATION`, was wrongly included or excluded when the search range started or ended exactly on one of its timestamps.  The rows are now evaluated as written in the RFC.
+- **Filtering on RRULE, EXDATE and RDATE** now works.
+
+- **VTODO time-range boundaries**: the VTODO table of RFC 4791 section 9.9 uses inclusive bounds that differ from row to row, and the implementation reduced all rows to the VEVENT form.  A task with only `DUE`, only `COMPLETED`, or both `CREATED` and `COMPLETED`, or with `DTSTART` and `DURATION`, was wrongly included or excluded when the search range started or ended exactly on one of its timestamps.  The rows are now evaluated as written in the RFC.  Also, boundaries on task occurrences now mostly observe the rules in RFC 4791 9.9 - except some few corner cases waiting for an upstream bugfix.
 
 - **VFREEBUSY time-range searches**: a time-range search over a `VFREEBUSY` component raised `TypeError` unless the component had both `DTSTART` and `DTEND`, and with both it was evaluated as if it were a `VEVENT`, so a search starting exactly at `DTEND` missed it.  The VFREEBUSY table of RFC 4791 section 9.9 is now followed: `DTSTART` and `DTEND` when both are present (`DTEND` inclusive), otherwise each `FREEBUSY` period, otherwise no match.  `DURATION` is ignored, as the RFC requires.
 

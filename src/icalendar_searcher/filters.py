@@ -10,7 +10,7 @@ from icalendar.prop import vPeriod, vText
 from . import comma_list
 from .collation import Collation, get_collation_function, get_equality_function
 from .freebusy import _utc_period
-from .utils import DT_MAX, DT_MIN, NEGATED_OPERATORS, _normalize_dt, _shift
+from .utils import DT_MAX, DT_MIN, NEGATED_OPERATORS, _normalize_dt, _shift, to_str
 
 
 def _component_end(component: Component) -> date | datetime:
@@ -240,10 +240,13 @@ class FilterMixin:
 
         return True
 
-    ## DISCLAIMER: partly AI-generated code.  Refactored a bit by human hands
-    ## Should be refactored more, there is quite some code duplication here.
-    ## Code duplication is bad, IMO.
-    def _check_property_filters(self, component: Component, skip_undef: bool = False) -> bool:
+    def _check_property_filters(
+        self,
+        component: Component,
+        skip_undef: bool = False,
+        skip_rrule: bool = False,
+        recurrence_keys_only: bool = False,
+    ) -> bool:
         """Check if a component matches all property filters.
 
         :param component: A single calendar component
@@ -253,9 +256,16 @@ class FilterMixin:
             ``recurring_ical_events`` may add computed properties (e.g. DTEND)
             to individual occurrences even when the master event does not have
             them explicitly, which would otherwise cause false negatives.
+        :param skip_rrule: If True, skip filters on RRULE/RDATE/EXDATE.
+        :param recurrence_keys_only: The opposite of ``skip_rrule`` - only check RRULE/RDATE/EXDATE
         :return: True if the component matches all property filters, False otherwise
         """
         for key, operator in self._property_operator.items():
+            if key in ("rrule", "rdate", "exdate"):
+                if skip_rrule:
+                    continue
+            elif recurrence_keys_only:
+                continue
             if not self._check_property_filter(component, key, operator, skip_undef):
                 return False
         return True
@@ -321,7 +331,7 @@ class FilterMixin:
                 return False
 
             ## Convert to string for substring matching
-            filter_str = str(filter_value)
+            filter_str = to_str(filter_value)
 
             # Use collation function for text matching
             collation_fn = get_collation_function(
@@ -330,7 +340,8 @@ class FilterMixin:
             if not isinstance(comp_value, list):
                 comp_value = [comp_value]
             return any(
-                collation_fn(filter_str, str(single_comp_value)) for single_comp_value in comp_value
+                collation_fn(filter_str, to_str(single_comp_value))
+                for single_comp_value in comp_value
             )
         elif operator in ("==", "in"):
             ## Property should exactly match the filter value, or for
