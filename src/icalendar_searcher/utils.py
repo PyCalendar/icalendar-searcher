@@ -120,7 +120,7 @@ def to_str(vobj: Any) -> str:
     """
     Turns an object into a string
     1) We cannot use .to_ical() on vText as it will add escape-sequences
-    2) We cannot use str() on non-vText as it will do a repr()
+    2) We cannot use str() on vDDDTypes, vRecur, etc as it will do a repr()
     """
     if isinstance(vobj, str):
         ## vText is a str instance, however

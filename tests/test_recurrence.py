@@ -37,7 +37,7 @@ def test_recurrence_simple_matches_exact_date() -> None:
     results = list(searcher.check_component(cal))
     assert len(results) == 1
 
-    ## without expand, an occurrence should be returned
+    ## with expand, an occurrence should be returned
     assert "RRULE" not in results[0]
 
 

@@ -665,7 +665,7 @@ class Searcher(FilterMixin):
                 base_element_match = self.check_component(first, _ignore_rrule_and_time=True)
             if not base_element_match:
                 ## If the base element fails on any recurrence keys, then the whole series is a lost cause
-                if not self.check_component(first, _recurrence_keys_only=True):
+                if not base_element_match_rrule:
                     return None
                 ## Base element is to be ignored.  recurrence_set is still a list
                 recurrence_set = recurrence_set[1:]  # Remove first element (base), keep exceptions
@@ -1311,7 +1311,11 @@ class Searcher(FilterMixin):
         rest.  If even the first window overflows, ``recurrence_set`` is
         given unexpanded.
         """
-        anchor = start or datetime.now(timezone.utc)
+        anchor = (
+            start
+            or (None if self.expand else _earliest_start(recurrence_set))
+            or datetime.now(timezone.utc)
+        )
         low, high = _as_kind_of(anchor, low), _as_kind_of(anchor, high)
         seen = set()
         span = high - low if self.max_occurrences is None else timedelta(days=1)
