@@ -37,8 +37,27 @@ def test_property_filter_contains_no_match() -> None:
     assert not result, "Event with 'Meeting with team' should not match 'contains' 'rain'"
 
 
-def test_no_repr() -> None:
-    """Property filter with 'contains' operator should not match on vDDD, vRecur, etc"""
+## Helper for the next test.  ((property, value), expected_result)
+searches = (
+    (("DTSTART", "vDDD"), False),
+    (("RRULE", "vRecur"), False),
+    (("GEO", "vGeo"), False),
+    (("PRIORITY", "3"), False),
+    (("DTSTART", "5T12"), True),
+    (("RRULE", "FREQ=DAILY"), True),
+    (("DESCRIPTION", "Alice, Bob"), True),
+    (("GEO", "40.423"), True),
+    (("PRIORITY", 4), True),
+    (("PRIORITY", "4"), True),
+)
+searches = [(s[0], "contains", s[1]) for s in searches] + [
+    (s[0], "!contains", not s[1]) for s in searches
+]
+
+
+@pytest.mark.parametrize("search_term,operator,expectation", searches)
+def test_no_repr(search_term: tuple, operator: str, expectation: bool) -> None:
+    """At some point property filter with 'contains' operator had various issues with timestamps, ints, GEO-coordinates, RRULE, etc.  This test exposed those issues"""
     event = Event()
     event.add("uid", "123")
     event.add("summary", "Meeting with team")
@@ -48,39 +67,16 @@ def test_no_repr() -> None:
     event.add("geo", (40.42366627517874, 27.065104475637085))
     event.add("priority", 4)
 
-    ## TODO: consider pytest.mark.parametrize
-    for neg_search in (
-        ("DTSTART", "vDDD"),
-        ("RRULE", "vRecur"),
-        ("GEO", "vGeo"),
-        ("PRIORITY", "3"),
-    ):
-        searcher = Searcher(event=True)
-        searcher.add_property_filter(*neg_search, operator="contains")
-        assert not searcher.check_component(event)
-        searcher = Searcher(event=True)
-        searcher.add_property_filter(*neg_search, operator="!contains")
-        assert searcher.check_component(event)
+    searcher = Searcher(event=True)
+    searcher.add_property_filter(*search_term, operator=operator)
+    assert bool(searcher.check_component(event)) == expectation
 
-    ## TODO: consolidate this block with the block bove
-    for pos_search in (
-        ("DTSTART", "5T12"),
-        ("RRULE", "FREQ=DAILY"),
-        ("DESCRIPTION", "Alice, Bob"),
-        ("GEO", "40.423"),
-        ("PRIORITY", 4),
-        ("PRIORITY", "4"),
-    ):
-        searcher = Searcher(event=True)
-        searcher.add_property_filter(*pos_search, operator="contains")
-        for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
-            searcher.add_property_filter(non_defined_entity, None, operator="undef")
-        assert searcher.check_component(event)
-        searcher = Searcher(event=True)
-        searcher.add_property_filter(*pos_search, operator="!contains")
-        for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
-            searcher.add_property_filter(non_defined_entity, None, operator="undef")
-        assert not searcher.check_component(event)
+    ## Compounding it with an undef filter
+    searcher = Searcher(event=True)
+    searcher.add_property_filter(*search_term, operator=operator)
+    for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
+        searcher.add_property_filter(non_defined_entity, None, operator="undef")
+        assert bool(searcher.check_component(event)) == expectation
 
 
 def test_rrule_and_date() -> None:
