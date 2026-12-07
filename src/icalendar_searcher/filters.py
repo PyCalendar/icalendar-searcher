@@ -256,6 +256,8 @@ class FilterMixin:
             ``recurring_ical_events`` may add computed properties (e.g. DTEND)
             to individual occurrences even when the master event does not have
             them explicitly, which would otherwise cause false negatives.
+        :param skip_rrule: If True, skip filters on RRULE/RDATE/EXDATE.
+        :param recurrence_keys_only: The opposite of ``skip_rrule`` - only check RRULE/RDATE/EXDATE
         :return: True if the component matches all property filters, False otherwise
         """
         for key, operator in self._property_operator.items():

@@ -633,7 +633,7 @@ class Searcher(FilterMixin):
         ## special cases (overridden occurrences) matching.  We solve
         ## this by running the filter logics on all the overrides.
         ## The exception is if the master fails on rrule, rdate or exdate
-        ## filters - since those properties only exists on the master,
+        ## filters - since those properties only exist on the master,
         ## a failure on master is a failure for the whole recurrence set.
 
         ## 4) if the base element matches, we may need to expand it
@@ -719,7 +719,7 @@ class Searcher(FilterMixin):
             ## included, other times not - so we cannot leave this
             ## logic to the recurring-ical-events library.  With the
             ## +/- _delta()-hack applied to the expansion not only
-            ## turn that into "include all boundaries", but we also
+            ## turns that into "include all boundaries", but we also
             ## risk picking extra occurrences that should not be
             ## included, so it's needed to run post-filtering.  This
             ## also applies when `expand_only` is given.

@@ -310,7 +310,7 @@ END:VCALENDAR
 
 @pytest.mark.parametrize("expand", [True, False])
 def test_rrule_filter_rejects_override_of_rejected_series(expand: bool) -> None:
-    """Exposing a bug introduced recently - the base/master component did not match the RRULE-filter, but the instances would still be reported as findings"""
+    """Exposing a bug introduced in the RRULE-filter some few commits ago - the base/master component did not match the RRULE-filter, but the instances would still be reported as findings"""
     event = Calendar.from_ical(OVERRIDDEN_SERIES)
     searcher = Searcher(
         event=True,
