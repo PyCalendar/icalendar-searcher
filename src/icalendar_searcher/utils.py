@@ -126,9 +126,11 @@ def to_str(vobj: Any) -> str:
         ## vText is a str instance, however
         ## make sure to return a clean str
         return str(vobj)
-    ret = vobj.to_ical()
+    ret = vobj
+    if hasattr(vobj, "to_ical"):
+        ret = ret.to_ical()
     ## TODO: ret should always have decode, as soon as
     ## https://github.com/PyCalendar/icalendar/issues/582 is fixed
     if hasattr(ret, "decode"):
         ret = ret.decode()
-    return ret
+    return str(ret)

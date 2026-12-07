@@ -645,6 +645,7 @@ class Searcher(FilterMixin):
         ## event does not have them explicitly set, causing false negatives.
         skip_undef_for_expanded = False
 
+        base_element_match_rrule = False
         base_element_match = False
 
         first = orig_recurrence_set[0]
@@ -654,6 +655,9 @@ class Searcher(FilterMixin):
             and not _ignore_rrule_and_time
             and not _recurrence_keys_only
         ):
+            base_element_match_rrule = self.check_component(
+                first, _recurrence_keys_only=True, _ignore_rrule_and_time=True
+            )
             base_element_match = self.check_component(first, _ignore_rrule_and_time=True)
             if not base_element_match:
                 ## If the base element fails on any recurrence keys, then the whole series is a lost cause
@@ -699,7 +703,7 @@ class Searcher(FilterMixin):
         comptypes_for_expansion = ["VTODO", "VEVENT", "VJOURNAL"] if expand_only else comptypesu
 
         expanded = False
-        if base_element_match or (
+        if base_element_match_rrule or (
             not _recurrence_keys_only
             and not _ignore_rrule_and_time
             and _recurs(first)

@@ -332,3 +332,86 @@ def test_all_occurrences_exdated_without_range() -> None:
     event.add("exdate", datetime(2026, 6, 1, 10, 0, tzinfo=timezone.utc))
     searcher = Searcher(event=True)
     assert not searcher.check_component(event)
+
+
+def test_override_matches_rrule_and_summary_filter() -> None:
+    """Exposing yet some more review findings from Claude on corner
+    cases not being correctly filtered.
+
+    A search filter on RRULE (matching the master) and a SUMMARY
+    (matches the overriden occurrence).  This should yield matches.
+    When the test was introduced it would only pass the filter if
+    either a search range or `expand` was requested.
+
+    """
+    ## All those search objects should find the occurrence
+    no_range_no_expand = Searcher(event=True)
+    no_range_expand = Searcher(event=True, expand=True)
+    range_no_expand = Searcher(
+        event=True,
+        start=datetime(2026, 6, 1, 8, 0, tzinfo=timezone.utc),
+        end=datetime(2026, 6, 3, 8, 0, tzinfo=timezone.utc),
+    )
+    range_expand = Searcher(
+        event=True,
+        start=datetime(2026, 6, 1, 8, 0, tzinfo=timezone.utc),
+        end=datetime(2026, 6, 3, 8, 0, tzinfo=timezone.utc),
+        expand=True,
+    )
+
+    ## This one should not find the occurrence
+    range_not_including_overridden_occurrence = Searcher(
+        event=True,
+        start=datetime(2026, 6, 2, 8, 0, tzinfo=timezone.utc),
+        end=datetime(2026, 6, 5, 8, 0, tzinfo=timezone.utc),
+        expand=True,
+    )
+
+    ## Add property filters to the searchers
+    for searcher in (
+        no_range_no_expand,
+        no_range_expand,
+        range_no_expand,
+        range_expand,
+        range_not_including_overridden_occurrence,
+    ):
+        searcher.add_property_filter("SUMMARY", "moved")
+        searcher.add_property_filter("RRULE", "DAILY")
+
+    ## Assert occurrence found
+    for searcher in (no_range_no_expand, no_range_expand, range_no_expand, range_expand):
+        result = searcher.check_component(Calendar.from_ical(OVERRIDDEN_SERIES))
+        assert result
+        summaries = [str(x["SUMMARY"]) for x in result]
+        assert "Daily standup (moved)" in summaries
+
+    ## Assert occurrence not found
+    for searcher in (range_not_including_overridden_occurrence,):
+        searcher.add_property_filter("SUMMARY", "moved")
+        searcher.add_property_filter("RRULE", "DAILY")
+        result = searcher.check_component(Calendar.from_ical(OVERRIDDEN_SERIES))
+        assert not result
+
+
+def test_contains_on_raw_python_value() -> None:
+    """Exposing yet some more review findings from Claude on corner
+    cases not being correctly filtered.
+
+    If a property in the icalendar object holds a raw int, it should still match a substring search
+
+    When this test was written, ``contains`` raised AttributeError.
+    """
+    event = Event().new()
+
+    ## This passed when the test was written.  An object of type
+    ## icalendar.pop.integer.vInt would be created.
+    event.add("priority", 4)
+    searcher = Searcher(event=True)
+    searcher.add_property_filter("PRIORITY", "4", operator="contains")
+    assert searcher.check_component(event)
+
+    ## This failed when the test was written.
+    event["PRIORITY"] = 4
+    searcher = Searcher(event=True)
+    searcher.add_property_filter("PRIORITY", "4", operator="contains")
+    assert searcher.check_component(event)
