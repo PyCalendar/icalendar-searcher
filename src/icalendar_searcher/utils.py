@@ -1,10 +1,13 @@
 """Utility functions for icalendar-searcher."""
 
+## TODO: some of this ought to be moved into the upstream libraries
+
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from itertools import tee
+from typing import Any
 
 from icalendar.prop import TypesFactory
 
@@ -108,3 +111,24 @@ def _iterable_or_false(g: Iterable, _debug_print_peek: bool = False) -> bool | I
         return result_it  # Return the untouched iterator
     except StopIteration:
         return False
+
+
+## TODO:
+## 1) I have a feeling this logic belongs somewhere upstream
+## 2) Some of the defensive logic can be removed as soon as the upstream issue is fixed
+def to_str(vobj: Any) -> str:
+    """
+    Turns an object into a string
+    1) We cannot use .to_ical() on vText as it will add escape-sequences
+    2) We cannot use str() on non-vText as it will do a repr()
+    """
+    if isinstance(vobj, str):
+        ## vText is a str instance, however
+        ## make sure to return a clean str
+        return str(vobj)
+    ret = vobj.to_ical()
+    ## TODO: ret should always have decode, as soon as
+    ## https://github.com/PyCalendar/icalendar/issues/582 is fixed
+    if hasattr(ret, "decode"):
+        ret = ret.decode()
+    return ret
