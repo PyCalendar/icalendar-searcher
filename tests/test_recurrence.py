@@ -24,11 +24,25 @@ def test_recurrence_simple_matches_exact_date() -> None:
         start=datetime(2025, 1, 1, 0, 0),
         end=datetime(2025, 1, 2, 0, 0),
     )
-    assert searcher.check_component(cal)
+    results = searcher.check_component(cal)
+    assert len(results) == 1
+
+    ## without expand, the master should be returned
+    assert "RRULE" in results[0]
+
+    ## Retry with expand
+    searcher = Searcher(
+        event=True, start=datetime(2025, 1, 1, 0, 0), end=datetime(2025, 1, 2, 0, 0), expand=True
+    )
+    results = list(searcher.check_component(cal))
+    assert len(results) == 1
+
+    ## without expand, an occurrence should be returned
+    assert "RRULE" not in results[0]
 
 
 def test_recurrence_simple_matches_future_occurrence() -> None:
-    """Simple yearly recurrence should match when date range covers a future occurrence."""
+    """Simple yearly recurrence should match when date range covers future occurrences."""
     cal = Calendar()
     event = Event()
     event.add("uid", "yearly-event")
@@ -41,9 +55,13 @@ def test_recurrence_simple_matches_future_occurrence() -> None:
     searcher = Searcher(
         event=True,
         start=datetime(2026, 1, 1, 0, 0),
-        end=datetime(2026, 1, 2, 0, 0),
+        end=datetime(2027, 1, 2, 0, 0),
     )
-    assert searcher.check_component(cal)
+
+    ## Without expand, only the master should be returned
+    results = list(searcher.check_component(cal))
+    assert len(results) == 1
+    assert "RRULE" in results[0]
 
 
 def test_recurrence_unlimited_matches_multi_year_range() -> None:
