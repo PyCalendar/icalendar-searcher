@@ -55,7 +55,7 @@ def test_recurrence_simple_matches_future_occurrence() -> None:
     searcher = Searcher(
         event=True,
         start=datetime(2026, 1, 1, 0, 0),
-        end=datetime(2027, 1, 2, 0, 0),
+        end=datetime(2026, 1, 2, 0, 0),
     )
 
     ## Without expand, only the master should be returned

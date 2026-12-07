@@ -270,7 +270,7 @@ class Searcher(FilterMixin):
     limit.  An alarm search without ``end`` is expanded up to the end of
     the alarm range instead, if every alarm is relative to its occurrence.
 
-    Unless you now what you are doing, ``expand`` should probably be
+    Unless you know what you are doing, ``expand`` should probably be
     set to true, and start and end should be given and shouldn't be
     too far away from each other.  The sorting algorithm may blow up if
     the expand yields millions of events.  Be careful.
@@ -707,6 +707,8 @@ class Searcher(FilterMixin):
         comptypes_for_expansion = ["VTODO", "VEVENT", "VJOURNAL"] if expand_only else comptypesu
 
         expanded = False
+        ## If the base element matches rrule, we will need to expand to catch
+        ## the corner case "no ocurrences survives RDATE"
         if base_element_match_rrule or (
             not _recurrence_keys_only
             and not _ignore_rrule_and_time
