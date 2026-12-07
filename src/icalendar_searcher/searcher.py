@@ -453,7 +453,7 @@ class Searcher(FilterMixin):
                 self._property_filters[key] = comma_list.store_filter_value(key, value)
             else:
                 ## For substring matches it makes no point converting a string search term (aka "needle", while the icalendar data to be searched is the "haystack") to a vType.
-                if operator == "contains" and isinstance(value, str):
+                if operator in ("contains", "!contains") and isinstance(value, str):
                     self._property_filters[key] = value
                 else:
                     self._property_filters[key] = types_factory.for_property(key)(value)

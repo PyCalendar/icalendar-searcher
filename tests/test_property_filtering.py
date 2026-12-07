@@ -48,6 +48,7 @@ def test_no_repr() -> None:
     event.add("geo", (40.42366627517874, 27.065104475637085))
     event.add("priority", 4)
 
+    ## TODO: consider pytest.mark.parametrize
     for neg_search in (
         ("DTSTART", "vDDD"),
         ("RRULE", "vRecur"),
@@ -57,7 +58,11 @@ def test_no_repr() -> None:
         searcher = Searcher(event=True)
         searcher.add_property_filter(*neg_search, operator="contains")
         assert not searcher.check_component(event)
+        searcher = Searcher(event=True)
+        searcher.add_property_filter(*neg_search, operator="!contains")
+        assert searcher.check_component(event)
 
+    ## TODO: consolidate this block with the block bove
     for pos_search in (
         ("DTSTART", "5T12"),
         ("RRULE", "FREQ=DAILY"),
@@ -71,6 +76,11 @@ def test_no_repr() -> None:
         for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
             searcher.add_property_filter(non_defined_entity, None, operator="undef")
         assert searcher.check_component(event)
+        searcher = Searcher(event=True)
+        searcher.add_property_filter(*pos_search, operator="!contains")
+        for non_defined_entity in ("EXDATE", "RDATE", "dtend"):
+            searcher.add_property_filter(non_defined_entity, None, operator="undef")
+        assert not searcher.check_component(event)
 
 
 def test_rrule_and_date() -> None:
