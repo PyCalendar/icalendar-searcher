@@ -61,11 +61,9 @@ work on collations", 5 hours each.  The reasoning behind what replaced them is u
 ### How to read this document
 
 **Unlike the sibling projects, the issue tracker is not the source of truth here.**
-This repository has two open issues:
-[#7](https://github.com/pycalendar/icalendar-searcher/issues/7), which is not in
-the funded scope, and [#15](https://github.com/pycalendar/icalendar-searcher/issues/15),
-which is item 5.1.  Every item below should be filed as an issue before its work
-starts; until then this document is all there is.
+
+While it may make sense to put everything into the issue tracker, it has not been
+done systematically yet.
 
 Every item names a deliverable.  Where an item is *partly* done, it says what
 already exists, so the estimate reads as the remaining work rather than as the
@@ -228,10 +226,11 @@ feature list.
 The funded half of the gap is negation.  It is requested by
 [`caldav` #568](https://github.com/python-caldav/caldav/issues/568), which names
 this library explicitly as one of its four work items, and it is the only missing
-operator with a downstream consumer waiting.  (Done: the operators shipped in 1.1.0,
-and `caldav` closed #568 on 2026-10-20, with the work released in `caldav` 3.5.0.)  CalDAV can express it - RFC 4791
-§9.7.5 has `negate-condition` on `text-match` - so it is one of the few additions
-that does not force client-side filtering on every server.
+operator with a downstream consumer waiting.  (Done: the operators shipped in
+1.1.0, and `caldav` closed #568 on 2026-10-20, with the work released in `caldav`
+3.5.0.)  CalDAV can express it - RFC 4791 §9.7.5 has `negate-condition` on
+`text-match` - so it is one of the few additions that does not force client-side
+filtering on every server.
 
 The implementation is small.  `add_property_filter` needs two strings added to a
 tuple; `filters.py` needs one `elif` branch beside the `==` one; and

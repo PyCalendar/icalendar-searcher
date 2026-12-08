@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v1.4.0] - 2026-12-08
+## [1.4.0] - 2026-12-09
 
 ### Added
 
@@ -29,15 +29,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`Searcher.sort()`** on a generator raised `AttributeError` when no sort keys were set.  It now accepts any iterable and always returns a list.
 
-- **Case-insensitive** matching of `STATUS`, `TRIGGER;RELATED` and `RANGE=THISANDFUTURE`.  `STATUS:completed` is valid according to the RFC, such a task was included on the pending tasks list.  `TRIGGER;RELATED=end` in an alarm would also be anchored on `DTSTART`.  `RANGE=thisandfuture` is still ignored when expanding recurrences, pending https://github.com/niccokunzmann/python-recurring-ical-events/issues/310.
+- **Case-insensitive** matching of `STATUS`, `TRIGGER;RELATED` and `RANGE=THISANDFUTURE`.  `STATUS:completed` is valid according to the RFC, but such a task was included on the pending tasks list.  `TRIGGER;RELATED=end` in an alarm would also be anchored on `DTSTART`.
 
-- **Contains** had multiple issues where repeated properties (like COMMENT and ATTENDEE), GEO, RRULE and datetime-values could raise errors or give wrong results.   ("contains" happens to be the default search operator - to mirror CalDAV search behaviour).  Lots of efforts have been put down in the release to get correct filtering on RRULE, EXDATE and RDATE.
+- **Contains** had multiple issues where repeated properties (like COMMENT and ATTENDEE), GEO, RRULE and datetime-values could raise errors or give wrong results. ("contains" happens to be the default search operator - to mirror CalDAV search behaviour, so it's important it works correctly).
+
+- **RRULE** filtering works now - a lot of effort went into this release to get correct filtering on RRULE, EXDATE and RDATE.
 
 - Obscure corner case: an event with all occurrences masked by EXDATE is now filtered out from any search results.
 
 - **VTODO time-range boundaries**: the VTODO table of RFC 4791 section 9.9 uses inclusive bounds that differ from row to row, and it differs from VEVENT.  Also, the task has extra timestamps that are used for tasks missing both DTSTART and DUE.  The rows are now evaluated as written in the RFC, except some corner cases waiting for an upstream bugfix.
 
-- **VFREEBUSY time-range searches**: a time-range search over a `VFREEBUSY` component raised `TypeError` unless the component had both `DTSTART` and `DTEND`.  The boundaries as defined for VFREEBUSY in RFC 4791 section 9.9 was not followed.
+- **VFREEBUSY time-range searches**: a time-range search over a `VFREEBUSY` component raised `TypeError` unless the component had both `DTSTART` and `DTEND`.  The boundaries as defined for VFREEBUSY in RFC 4791 section 9.9 were not followed.
 
 - **`filter_calendar()` split recurrence sets**: each subcomponent was checked on its own, so a recurring master was expanded without its `RECURRENCE-ID` overrides.  A moved occurrence still matched at its original time, and with `expand=True` it was returned twice, at the old and the new time.  A master and its overrides are now checked together as one recurrence set, as `filter()` already did, and without `expand` a match returns the whole set, master included.  Same-UID components that do not form a valid recurrence set (several `VFREEBUSY`, a duplicated master) are still checked one by one.
 

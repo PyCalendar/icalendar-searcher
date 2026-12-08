@@ -10,19 +10,7 @@ This library should contain logic for searching, filtering and sorting icalendar
 
 ## Maturity
 
-I've decided to release 1.0 now as I think it's getting more or less feature-complete (with the exception of advanced operators).  However, the library has not been battle-tested.
-
-`sort` and `check_component` is used by the caldav project.  It has not been used much in the wild yet, but they have been through some QA and is also tested by test-code from the caldav project.
-
-`filter`, `filter_calendar` and `sort_calendar` has not been tested yet, is AI-generated and is only covered by AI-generated test code.  There may be dragons.
-
-## Maturity
-
-I've decided to release 1.0 now as I think it's getting more or less feature-complete (with the exception of advanced operators). The API is considered stable and will follow semantic versioning going forward.
-
-`sort` and `check_component` is used by the caldav project, it has not been used much in the wild yet, but has been through quite some testing.
-
-`filter`, `filter_calendar` and `sort_calendar` has not been tested yet, is AI-generated and is only covered by AI-generated test code.  There may be dragons.
+Version 1.0 was released when I considered it to be more or less feature-complete (with the exception of advanced operators) and ready to be used by the next caldav release. The API is considered stable and will follow semantic versioning going forward.  However, the caldav library is the only known major user of the library, so functionality not used by the caldav library has not been tested much "in the wild".  This includes `filter`, `filter_calendar` and `sort_calendar`.  Those have been reviewed, several issues have been found; most of them have been filed in the bug tracker.  Also, there are a lot of possible corner cases - many of them now covered by the library, but probably never to be seen in real life.  There certainly exist other corner cases that I haven't considered, that sooner or later will show up in real life and probably blow up.
 
 **Operators**: `contains`, `==`, `in`, `!contains`, `!=` (alias `<>`), `def` and `undef`.  `in` takes a collection of values and matches a property equal to any of them, like `add_property_filter("PRIORITY", range(1, 4), operator="in")`.  All the operators taking a value require the property to be defined; a component without it does not match (use `undef` for that).
 
