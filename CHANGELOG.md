@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Logging** goes through the module logger `icalendar_searcher.searcher` instead of the root logger, so its messages can be filtered or silenced on their own.
 
+- Some bugs were traced to the recurring-ical-events library and fixed there; the minimum version is now bumped to the freshly released 3.10.0.
+
 ### Fixed
 
 - **`Searcher.sort()`** failed on the whole list when one resource had malformed calendar data (like a bad `DUE`), no data, or only `VTIMEZONE` components.  Such resources are now placed last, in their original order.  Each malformed item is logged at debug level, a summary (per call) with a count on warning level.  A custom sort key that reads the calendar directly may still raise.  See https://github.com/pycalendar/icalendar-searcher/issues/33
