@@ -899,7 +899,7 @@ class Searcher(FilterMixin):
 
         return results
 
-    def filter_calendar(self, calendar: Calendar) -> Calendar:
+    def filter_calendar(self, calendar: Calendar) -> Calendar | None:
         """Filter subcomponents within a Calendar object according to search criteria.
 
         This method does not modify the input Calendar. It returns a new Calendar
