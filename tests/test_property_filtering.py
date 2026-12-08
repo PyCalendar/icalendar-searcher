@@ -4,6 +4,7 @@ Tests the _check_property_filters method and property filtering in check_compone
 """
 
 from datetime import datetime, timezone
+from typing import Any
 
 import pytest
 from icalendar import Calendar, Event, Todo
@@ -395,41 +396,57 @@ def test_override_matches_rrule_and_summary_filter() -> None:
         assert not result
 
 
-## This didn't get much readable, sorry. (TODO: it can surely be refactored)
-## For an event with priority set to 4, I want to test ...
-## ... operators "contains" and "==" towards the values 4 and "4",
-## ... operators "!contains" and "!=" towards the values 5 and "5",
-priority_searchers = []
-for opsets in (
-    (("==", "contains"), (4, "4")),
-    (("!=", "!contains"), (5, "5")),
-    (("==",), ("04", "+4")),
-):
-    for operator in opsets[0]:
-        for search_value in opsets[1]:
-            searcher = Searcher(event=True)
-            searcher.add_property_filter("PRIORITY", search_value, operator=operator)
-            priority_searchers.append(searcher)
+## I'm sure this can still be optimized for better readability
+## P1 - should match contains and ==, should not match !contains and !=
+P1 = (4, "4")
+## P2 - should match ==, should not match !=
+P2 = ("+4", "+04", "04")
+## P3 - should match !contains and !=, should not match contains and ==
+P3 = ("5", 5)
+## P4 - should match !=, should not match ==
+P4 = ("+5", "+05", "05")
+PRIORITY_FILTERS = [
+    *[(op, val, True) for op in ("==", "contains") for val in P1],
+    *[(op, val, False) for op in ("!=", "!contains") for val in P1],
+    *[("==", val, True) for val in P2],
+    *[("!=", val, False) for val in P2],
+    *[(op, val, False) for op in ("==", "contains") for val in P3],
+    *[(op, val, True) for op in ("!=", "!contains") for val in P3],
+    *[("==", val, False) for val in P4],
+    *[("!=", val, True) for val in P4],
+]
 
 
-@pytest.mark.parametrize("searcher", priority_searchers)
-def test_priority(searcher: Searcher) -> None:
-    """Exposing yet some more review findings from Claude on corner
-    cases not being correctly filtered.
+@pytest.mark.parametrize("operator, needle, expect_match", PRIORITY_FILTERS)
+def test_priority(operator: str, needle: Any, expect_match: bool) -> None:
+    """Int props: test weird input, raw integer, contains vs eq
 
-    If a property in the icalendar object holds a raw int, it should still match a substring search
+    Claude found a corner case, if setting ``event['PRIORITY'] = 4``,
+    then ``priority contains 4`` would raise an AttributeError.  I
+    also found that we were missing testing on ints vs strings and on
+    "weird ints" (never to be found in real icalendar data, but still
+    valid), so I decided to add tests for this too.
 
-    When this test was written, ``contains`` raised AttributeError.
+    Arguably, one is not supposed to do ``event['PRIORITY'] = 4`` - but in
+    practice it works fine most places, so better that it passes through
+    the searcher too.
+
+    (terminology: needle in a haystack corresponds to search_term in a
+    pile of calendaring events)
+
     """
+    searcher = Searcher(event=True)
+    searcher.add_property_filter("PRIORITY", needle, operator=operator)
+
     event = Event().new()
 
     ## This passed when the test was written.  An object of type
     ## icalendar.pop.integer.vInt would be created.
     event.add("priority", 4)
-    assert searcher.check_component(event)
+    assert bool(searcher.check_component(event)) == expect_match
 
     ## This failed when the test was written.  According to issue
     ## https://github.com/PyCalendar/icalendar/issues/124 this is wrong
     ## usage of the icalendar library, but still, it was trivial to fix.
     event["PRIORITY"] = 4
-    assert searcher.check_component(event)
+    assert bool(searcher.check_component(event)) == expect_match
