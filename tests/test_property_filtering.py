@@ -395,7 +395,25 @@ def test_override_matches_rrule_and_summary_filter() -> None:
         assert not result
 
 
-def test_contains_on_raw_python_value() -> None:
+## This didn't get much readable, sorry. (TODO: it can surely be refactored)
+## For an event with priority set to 4, I want to test ...
+## ... operators "contains" and "==" towards the values 4 and "4",
+## ... operators "!contains" and "!=" towards the values 5 and "5",
+priority_searchers = []
+for opsets in (
+    (("==", "contains"), (4, "4")),
+    (("!=", "!contains"), (5, "5")),
+    (("==",), ("04", "+4")),
+):
+    for operator in opsets[0]:
+        for search_value in opsets[1]:
+            searcher = Searcher(event=True)
+            searcher.add_property_filter("PRIORITY", search_value, operator=operator)
+            priority_searchers.append(searcher)
+
+
+@pytest.mark.parametrize("searcher", priority_searchers)
+def test_priority(searcher: Searcher) -> None:
     """Exposing yet some more review findings from Claude on corner
     cases not being correctly filtered.
 
@@ -408,12 +426,10 @@ def test_contains_on_raw_python_value() -> None:
     ## This passed when the test was written.  An object of type
     ## icalendar.pop.integer.vInt would be created.
     event.add("priority", 4)
-    searcher = Searcher(event=True)
-    searcher.add_property_filter("PRIORITY", "4", operator="contains")
     assert searcher.check_component(event)
 
-    ## This failed when the test was written.
+    ## This failed when the test was written.  According to issue
+    ## https://github.com/PyCalendar/icalendar/issues/124 this is wrong
+    ## usage of the icalendar library, but still, it was trivial to fix.
     event["PRIORITY"] = 4
-    searcher = Searcher(event=True)
-    searcher.add_property_filter("PRIORITY", "4", operator="contains")
     assert searcher.check_component(event)
