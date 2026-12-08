@@ -836,7 +836,7 @@ class Searcher(FilterMixin):
                 if not matched_list:
                     continue
 
-                if split_expanded and len(matched_list) > 1:
+                if split_expanded and self.expand and len(matched_list) > 1:
                     # Split expanded recurrences into separate Calendar objects
                     # Each recurrence becomes its own Calendar
                     for comp in matched_list:

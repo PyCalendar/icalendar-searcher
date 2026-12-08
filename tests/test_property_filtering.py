@@ -11,6 +11,8 @@ from icalendar import Calendar, Event, Todo
 
 from icalendar_searcher import Searcher
 
+from .calendar_fragments import OVERRIDDEN_SERIES
+
 
 def test_property_filter_contains_match() -> None:
     """Property filter with 'contains' operator should match substring."""
@@ -289,30 +291,6 @@ def test_check_property_filters_no_filters() -> None:
     assert searcher._check_property_filters(event), "Should match when no filters set"
 
 
-## A daily event, containing one overridden occurrence with moved DTSTART.
-OVERRIDDEN_SERIES = """BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//PyCal//icalendar//EN
-BEGIN:VEVENT
-UID:overridden-series
-DTSTAMP:20260101T000000Z
-DTSTART:20260501T100000Z
-DTEND:20260501T110000Z
-RRULE:FREQ=DAILY
-SUMMARY:Daily standup
-END:VEVENT
-BEGIN:VEVENT
-UID:overridden-series
-DTSTAMP:20260101T000000Z
-RECURRENCE-ID:20260601T100000Z
-DTSTART:20260601T150000Z
-DTEND:20260601T160000Z
-SUMMARY:Daily standup (moved)
-END:VEVENT
-END:VCALENDAR
-"""
-
-
 @pytest.mark.parametrize("expand", [True, False])
 def test_rrule_filter_rejects_override_of_rejected_series(expand: bool) -> None:
     """Exposing a bug introduced in the RRULE-filter some few commits ago - the base/master component did not match the RRULE-filter, but the instances would still be reported as findings"""
@@ -441,7 +419,7 @@ def test_priority(operator: str, needle: Any, expect_match: bool) -> None:
     event = Event().new()
 
     ## This passed when the test was written.  An object of type
-    ## icalendar.pop.integer.vInt would be created.
+    ## icalendar.prop.integer.vInt would be created.
     event.add("priority", 4)
     assert bool(searcher.check_component(event)) == expect_match
 

@@ -14,6 +14,25 @@ from icalendar.prop import vRecur
 
 from icalendar_searcher import Searcher
 
+from .calendar_fragments import OVERRIDDEN_SERIES
+
+UTC = timezone.utc
+
+
+def test_split_expanded_without_expand_keeps_recurrence_set_together() -> None:
+    event = Calendar.from_ical(OVERRIDDEN_SERIES)
+    searcher = Searcher(
+        event=True,
+        start=datetime(2026, 6, 1, 6, tzinfo=UTC),
+        end=datetime(2026, 6, 30, 18, 0, tzinfo=UTC),
+    )
+    result = searcher.filter([event], split_expanded=True)
+    assert len(result) == 1
+    assert [str(e["SUMMARY"]) for e in result[0].walk("VEVENT")] == [
+        "Daily standup",
+        "Daily standup (moved)",
+    ]
+
 
 def test_filter_returns_new_list() -> None:
     """Test that filter() returns a new list, not modifying the original."""
@@ -662,8 +681,8 @@ def test_filter_calendar_moved_occurrence_not_matched_at_old_time() -> None:
     """The 14th occurrence no longer takes place at 10:00, so nothing matches."""
     searcher = Searcher(
         event=True,
-        start=datetime(2025, 1, 14, 9, tzinfo=timezone.utc),
-        end=datetime(2025, 1, 14, 12, tzinfo=timezone.utc),
+        start=datetime(2025, 1, 14, 9, tzinfo=UTC),
+        end=datetime(2025, 1, 14, 12, tzinfo=UTC),
     )
     assert searcher.filter([_moved_occurrence_calendar()]) == []
     assert searcher.filter_calendar(_moved_occurrence_calendar()) is None
@@ -673,8 +692,8 @@ def test_filter_calendar_moved_occurrence_matched_at_new_time() -> None:
     """Control: the moved occurrence matches at its new time."""
     searcher = Searcher(
         event=True,
-        start=datetime(2025, 1, 14, 14, tzinfo=timezone.utc),
-        end=datetime(2025, 1, 14, 17, tzinfo=timezone.utc),
+        start=datetime(2025, 1, 14, 14, tzinfo=UTC),
+        end=datetime(2025, 1, 14, 17, tzinfo=UTC),
     )
     assert len(searcher.filter([_moved_occurrence_calendar()])) == 1
     filtered_cal = searcher.filter_calendar(_moved_occurrence_calendar())
@@ -687,11 +706,11 @@ def test_filter_calendar_expand_does_not_duplicate_moved_occurrence() -> None:
     """Expanding the 14th must yield only the moved 15:00 occurrence."""
     searcher = Searcher(
         event=True,
-        start=datetime(2025, 1, 14, tzinfo=timezone.utc),
-        end=datetime(2025, 1, 15, tzinfo=timezone.utc),
+        start=datetime(2025, 1, 14, tzinfo=UTC),
+        end=datetime(2025, 1, 15, tzinfo=UTC),
         expand=True,
     )
-    expected = [("moved", datetime(2025, 1, 14, 15, tzinfo=timezone.utc))]
+    expected = [("moved", datetime(2025, 1, 14, 15, tzinfo=UTC))]
 
     filtered = searcher.filter([_moved_occurrence_calendar()])
     occurrences = [e for cal in filtered for e in cal.walk("VEVENT")]
@@ -709,8 +728,8 @@ def test_filter_calendar_groups_interleaved_recurrence_set() -> None:
     master, override = source.subcomponents
     other = Event()
     other.add("UID", "unrelated")
-    other.add("DTSTART", datetime(2025, 1, 14, 10, tzinfo=timezone.utc))
-    other.add("DTEND", datetime(2025, 1, 14, 11, tzinfo=timezone.utc))
+    other.add("DTSTART", datetime(2025, 1, 14, 10, tzinfo=UTC))
+    other.add("DTEND", datetime(2025, 1, 14, 11, tzinfo=UTC))
     other.add("SUMMARY", "unrelated")
     cal = Calendar()
     for comp in (override, other, master):
@@ -718,8 +737,8 @@ def test_filter_calendar_groups_interleaved_recurrence_set() -> None:
 
     searcher = Searcher(
         event=True,
-        start=datetime(2025, 1, 14, 9, tzinfo=timezone.utc),
-        end=datetime(2025, 1, 14, 12, tzinfo=timezone.utc),
+        start=datetime(2025, 1, 14, 9, tzinfo=UTC),
+        end=datetime(2025, 1, 14, 12, tzinfo=UTC),
     )
     filtered_cal = searcher.filter_calendar(cal)
     assert filtered_cal is not None
@@ -728,8 +747,8 @@ def test_filter_calendar_groups_interleaved_recurrence_set() -> None:
 
 def _occurrence_window_searcher(**kwargs: object) -> Searcher:
     return Searcher(
-        start=datetime(2025, 1, 14, 9, tzinfo=timezone.utc),
-        end=datetime(2025, 1, 14, 12, tzinfo=timezone.utc),
+        start=datetime(2025, 1, 14, 9, tzinfo=UTC),
+        end=datetime(2025, 1, 14, 12, tzinfo=UTC),
         **kwargs,
     )
 
@@ -740,8 +759,8 @@ def test_filter_calendar_same_uid_different_types_not_grouped() -> None:
     master, _override = source.subcomponents
     todo = Todo()
     todo.add("UID", "daily-with-exception")
-    todo.add("RECURRENCE-ID", datetime(2025, 1, 14, 10, tzinfo=timezone.utc))
-    todo.add("DUE", datetime(2025, 1, 20, tzinfo=timezone.utc))
+    todo.add("RECURRENCE-ID", datetime(2025, 1, 14, 10, tzinfo=UTC))
+    todo.add("DUE", datetime(2025, 1, 20, tzinfo=UTC))
     todo.add("SUMMARY", "todo")
     cal = Calendar()
     cal.add_component(master)
@@ -772,8 +791,8 @@ def test_filter_calendar_components_without_uid() -> None:
     cal = Calendar()
     for hour, summary in ((10, "inside"), (15, "outside")):
         event = Event()
-        event.add("DTSTART", datetime(2025, 1, 14, hour, tzinfo=timezone.utc))
-        event.add("DTEND", datetime(2025, 1, 14, hour + 1, tzinfo=timezone.utc))
+        event.add("DTSTART", datetime(2025, 1, 14, hour, tzinfo=UTC))
+        event.add("DTEND", datetime(2025, 1, 14, hour + 1, tzinfo=UTC))
         event.add("SUMMARY", summary)
         cal.add_component(event)
 

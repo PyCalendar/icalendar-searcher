@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`filter` with `split_expanded` but without `expand`** would split recurrence sets with overridden occurrences.  Arguably `split_expanded=True` combined with `expand=False` is an error on the calling side, but anyway it's easy to fix this.
+
 - **`Searcher.sort()`** failed on the whole list when one resource had malformed calendar data (like a bad `DUE`), no data, or only `VTIMEZONE` components.  Such resources are now placed last, in their original order.  Each malformed item is logged at debug level, a summary (per call) with a count on warning level.  A custom sort key that reads the calendar directly may still raise.  See https://github.com/pycalendar/icalendar-searcher/issues/33
 
 - **`Searcher.sort()`** on a generator raised `AttributeError` when no sort keys were set.  It now accepts any iterable and always returns a list.
