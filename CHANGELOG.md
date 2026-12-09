@@ -263,3 +263,21 @@ Text filtering can be done both case-sensitive and case-insensitive - we need to
 - Improved type handling in property filters to correctly distinguish between text properties and other types
 
 ## [0.1.10] - Previous Release
+
+[1.4.0]: https://github.com/pycalendar/icalendar-searcher/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/pycalendar/icalendar-searcher/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/pycalendar/icalendar-searcher/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/pycalendar/icalendar-searcher/compare/v1.0.8...v1.1.0
+[1.0.8]: https://github.com/pycalendar/icalendar-searcher/compare/v1.0.7...v1.0.8
+[1.0.7]: https://github.com/pycalendar/icalendar-searcher/compare/v1.0.6...v1.0.7
+[1.0.6]: https://github.com/pycalendar/icalendar-searcher/compare/v1.0.5...v1.0.6
+[1.0.5]: https://github.com/pycalendar/icalendar-searcher/compare/v1.0.4...v1.0.5
+[1.0.4]: https://github.com/pycalendar/icalendar-searcher/compare/v1.0.3...v1.0.4
+[1.0.3]: https://github.com/pycalendar/icalendar-searcher/compare/v1.0.0...v1.0.3
+[1.0.0]: https://github.com/pycalendar/icalendar-searcher/compare/v0.5.0...v1.0.0
+[0.5.0]: https://github.com/pycalendar/icalendar-searcher/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/pycalendar/icalendar-searcher/compare/v0.3.1...v0.4.1
+[0.3.1]: https://github.com/pycalendar/icalendar-searcher/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/pycalendar/icalendar-searcher/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/pycalendar/icalendar-searcher/compare/v0.1.10...v0.2.0
+[0.1.10]: https://github.com/pycalendar/icalendar-searcher/commits/v0.1.10
