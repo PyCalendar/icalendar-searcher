@@ -4,11 +4,14 @@ Tests the _check_property_filters method and property filtering in check_compone
 """
 
 from datetime import datetime, timezone
+from typing import Any
 
 import pytest
 from icalendar import Calendar, Event, Todo
 
 from icalendar_searcher import Searcher
+
+from .calendar_fragments import OVERRIDDEN_SERIES
 
 
 def test_property_filter_contains_match() -> None:
@@ -288,30 +291,6 @@ def test_check_property_filters_no_filters() -> None:
     assert searcher._check_property_filters(event), "Should match when no filters set"
 
 
-## A daily event, containing one overridden occurrence with moved DTSTART.
-OVERRIDDEN_SERIES = """BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//PyCal//icalendar//EN
-BEGIN:VEVENT
-UID:overridden-series
-DTSTAMP:20260101T000000Z
-DTSTART:20260501T100000Z
-DTEND:20260501T110000Z
-RRULE:FREQ=DAILY
-SUMMARY:Daily standup
-END:VEVENT
-BEGIN:VEVENT
-UID:overridden-series
-DTSTAMP:20260101T000000Z
-RECURRENCE-ID:20260601T100000Z
-DTSTART:20260601T150000Z
-DTEND:20260601T160000Z
-SUMMARY:Daily standup (moved)
-END:VEVENT
-END:VCALENDAR
-"""
-
-
 @pytest.mark.parametrize("expand", [True, False])
 def test_rrule_filter_rejects_override_of_rejected_series(expand: bool) -> None:
     """Exposing a bug introduced in the RRULE-filter some few commits ago - the base/master component did not match the RRULE-filter, but the instances would still be reported as findings"""
@@ -395,25 +374,57 @@ def test_override_matches_rrule_and_summary_filter() -> None:
         assert not result
 
 
-def test_contains_on_raw_python_value() -> None:
-    """Exposing yet some more review findings from Claude on corner
-    cases not being correctly filtered.
+## I'm sure this can still be optimized for better readability
+## P1 - should match contains and ==, should not match !contains and !=
+P1 = (4, "4")
+## P2 - should match ==, should not match !=
+P2 = ("+4", "+04", "04")
+## P3 - should match !contains and !=, should not match contains and ==
+P3 = ("5", 5)
+## P4 - should match !=, should not match ==
+P4 = ("+5", "+05", "05")
+PRIORITY_FILTERS = [
+    *[(op, val, True) for op in ("==", "contains") for val in P1],
+    *[(op, val, False) for op in ("!=", "!contains") for val in P1],
+    *[("==", val, True) for val in P2],
+    *[("!=", val, False) for val in P2],
+    *[(op, val, False) for op in ("==", "contains") for val in P3],
+    *[(op, val, True) for op in ("!=", "!contains") for val in P3],
+    *[("==", val, False) for val in P4],
+    *[("!=", val, True) for val in P4],
+]
 
-    If a property in the icalendar object holds a raw int, it should still match a substring search
 
-    When this test was written, ``contains`` raised AttributeError.
+@pytest.mark.parametrize("operator, needle, expect_match", PRIORITY_FILTERS)
+def test_priority(operator: str, needle: Any, expect_match: bool) -> None:
+    """Int props: test weird input, raw integer, contains vs eq
+
+    Claude found a corner case, if setting ``event['PRIORITY'] = 4``,
+    then ``priority contains 4`` would raise an AttributeError.  I
+    also found that we were missing testing on ints vs strings and on
+    "weird ints" (never to be found in real icalendar data, but still
+    valid), so I decided to add tests for this too.
+
+    Arguably, one is not supposed to do ``event['PRIORITY'] = 4`` - but in
+    practice it works fine most places, so better that it passes through
+    the searcher too.
+
+    (terminology: needle in a haystack corresponds to search_term in a
+    pile of calendaring events)
+
     """
+    searcher = Searcher(event=True)
+    searcher.add_property_filter("PRIORITY", needle, operator=operator)
+
     event = Event().new()
 
     ## This passed when the test was written.  An object of type
-    ## icalendar.pop.integer.vInt would be created.
+    ## icalendar.prop.integer.vInt would be created.
     event.add("priority", 4)
-    searcher = Searcher(event=True)
-    searcher.add_property_filter("PRIORITY", "4", operator="contains")
-    assert searcher.check_component(event)
+    assert bool(searcher.check_component(event)) == expect_match
 
-    ## This failed when the test was written.
+    ## This failed when the test was written.  According to issue
+    ## https://github.com/PyCalendar/icalendar/issues/124 this is wrong
+    ## usage of the icalendar library, but still, it was trivial to fix.
     event["PRIORITY"] = 4
-    searcher = Searcher(event=True)
-    searcher.add_property_filter("PRIORITY", "4", operator="contains")
-    assert searcher.check_component(event)
+    assert bool(searcher.check_component(event)) == expect_match

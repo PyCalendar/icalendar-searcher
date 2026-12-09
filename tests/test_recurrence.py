@@ -286,14 +286,7 @@ def _this_and_future_cal(
     "range_param",
     [
         "THISANDFUTURE",
-        pytest.param(
-            "thisandfuture",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="recurring_ical_events matches RANGE case-sensitively, see "
-                "https://github.com/niccokunzmann/python-recurring-ical-events/issues/310",
-            ),
-        ),
+        "thisandfuture",
     ],
 )
 def test_this_and_future_range_is_case_insensitive(range_param: str) -> None:
@@ -329,14 +322,7 @@ def test_this_and_future_widens_expansion_margin(range_param: str) -> None:
     "range_param",
     [
         "THISANDFUTURE",
-        pytest.param(
-            "thisandfuture",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="recurring_ical_events matches RANGE case-sensitively, see "
-                "https://github.com/niccokunzmann/python-recurring-ical-events/issues/310",
-            ),
-        ),
+        "thisandfuture",
     ],
 )
 def test_this_and_future_near_start_of_datetime_range(range_param: str) -> None:

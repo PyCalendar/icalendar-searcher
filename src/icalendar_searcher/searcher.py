@@ -836,7 +836,7 @@ class Searcher(FilterMixin):
                 if not matched_list:
                     continue
 
-                if split_expanded and len(matched_list) > 1:
+                if split_expanded and self.expand and len(matched_list) > 1:
                     # Split expanded recurrences into separate Calendar objects
                     # Each recurrence becomes its own Calendar
                     for comp in matched_list:
@@ -899,7 +899,7 @@ class Searcher(FilterMixin):
 
         return results
 
-    def filter_calendar(self, calendar: Calendar) -> Calendar:
+    def filter_calendar(self, calendar: Calendar) -> Calendar | None:
         """Filter subcomponents within a Calendar object according to search criteria.
 
         This method does not modify the input Calendar. It returns a new Calendar

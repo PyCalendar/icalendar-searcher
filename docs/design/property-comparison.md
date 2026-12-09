@@ -41,11 +41,14 @@ property type, so that a client can ask "is this property equal to that value"?*
 
 Specific problems:
 
-* **PERIOD values cannot be constructed from a Python tuple.**
+* **A bare tuple is not taken as a PERIOD.**
   `types_factory.for_property("RDATE")((start, timedelta))` treats the tuple as
   a list of two values (a datetime and a duration), not as one period, so the
   result has two entries and never equals the parsed `RDATE;VALUE=PERIOD`.
-  A caller has no unambiguous way to say "one period".
+  `vPeriod((start, duration))` and a list, `for_property("RDATE")([(start,
+  duration)])`, do compare equal, so this library can wrap the value itself.
+  `Event.add("RDATE", [period])` also writes the line without `VALUE=PERIOD`.
+  Filed as [icalendar #2235](https://github.com/PyCalendar/icalendar/issues/2235).
 * **No normalised comparison key.**  Everything above would be answered by one
   function on the property: "a hashable, order-insensitive value that two
   properties have iff they are equal as defined by RFC 5545".  That would also
@@ -67,11 +70,14 @@ For each property type, in order of importance:
    case-insensitivity of the `mailto:` scheme, parameter handling (does
    `DTSTART;TZID=Europe/Oslo:...` equal the same instant in UTC? it does today
    for datetimes - keep it).
-2. An unambiguous way to build a PERIOD value in Python.
+2. A bare 2-tuple taken as one PERIOD for properties that accept one, or
+   rejected, rather than split into two values (see #2235 above).
 3. Optional: ordering (`<`) for the types that have one in RFC 5545
    (integers, dates, date-times, durations, periods).
 
 This library should keep only the *policy* layer: collation for text, the
 `category`/`categories` distinction, and any-of-many for repeated properties.
 
-TODO: post an issue in the icalendar library.
+Filed upstream as [icalendar #2236](https://github.com/PyCalendar/icalendar/issues/2236)
+(equality and ordering) and [icalendar #2235](https://github.com/PyCalendar/icalendar/issues/2235)
+(PERIOD values).
